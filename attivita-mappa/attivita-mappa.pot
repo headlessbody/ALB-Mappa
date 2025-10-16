@@ -1,0 +1,250 @@
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: Attività Mappa (Leaflet + CPT)\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2025-09-20 07:23+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: \n"
+"Language: \n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: Loco https://localise.biz/\n"
+"X-Loco-Version: 2.8.0; wp-6.8.2; php-8.2.29\n"
+"X-Domain: attivita-mappa"
+
+#: attivita-mappa.php:58
+msgid "Aggiungi nuova"
+msgstr ""
+
+#: attivita-mappa.php:59
+msgid "Aggiungi nuova Attività"
+msgstr ""
+
+#: attivita-mappa.php:56 attivita-mappa.php:57
+msgid "Attività"
+msgstr ""
+
+#. Name of the plugin
+msgid "Attività Mappa (Leaflet + CPT)"
+msgstr ""
+
+#: attivita-mappa.php:455
+msgid "Categoria"
+msgstr ""
+
+#: attivita-mappa.php:80
+msgid "Categoria Attività"
+msgstr ""
+
+#: attivita-mappa.php:318
+msgid "Categorie"
+msgstr ""
+
+#: attivita-mappa.php:79
+msgid "Categorie Attività"
+msgstr ""
+
+#: attivita-mappa.php:389 attivita-mappa.php:435 attivita-mappa.php:437
+#: attivita-mappa.php:450
+msgid "Cerca"
+msgstr ""
+
+#: attivita-mappa.php:63
+msgid "Cerca Attività"
+msgstr ""
+
+#: attivita-mappa.php:388
+msgid "Cerca attività…"
+msgstr ""
+
+#: attivita-mappa.php:115 attivita-mappa.php:217
+msgid "Cerca indirizzo (Google o OSM)"
+msgstr ""
+
+#: attivita-mappa.php:322
+msgid "Cerco la tua posizione…"
+msgstr ""
+
+#: attivita-mappa.php:316
+msgid "Chiama"
+msgstr ""
+
+#: attivita-mappa.php:421 attivita-mappa.php:444 attivita-mappa.php:446
+msgid "Chiudi ricerca"
+msgstr ""
+
+#: attivita-mappa.php:219
+msgid "Clicca sulla mappa o trascina il marker per impostare la posizione."
+msgstr ""
+
+#: attivita-mappa.php:123
+msgid ""
+"Clicca sulla mappa o trascina il marker per impostare la posizione. I campi "
+"Lat/Long qui sotto verranno aggiornati."
+msgstr ""
+
+#: attivita-mappa.php:91
+msgid "Dati Attività"
+msgstr ""
+
+#: attivita-mappa.php:105
+msgid "Email"
+msgstr ""
+
+#: attivita-mappa.php:142
+msgid "Facebook URL"
+msgstr ""
+
+#: attivita-mappa.php:319
+msgid "Filtra per categoria"
+msgstr ""
+
+#: attivita-mappa.php:136
+msgid "Galleria (ID allegati separati da virgola)"
+msgstr ""
+
+#: attivita-mappa.php:323
+msgid "Geolocalizzazione negata: centrataggio su posizione predefinita."
+msgstr ""
+
+#: attivita-mappa.php:220
+msgid "Impossibile ottenere la posizione."
+msgstr ""
+
+#: attivita-mappa.php:114
+msgid "Indirizzo / Ricerca"
+msgstr ""
+
+#: attivita-mappa.php:138
+msgid "Inserisci gli ID delle immagini (media) separati da virgola."
+msgstr ""
+
+#: attivita-mappa.php:146
+msgid "Instagram URL"
+msgstr ""
+
+#: attivita-mappa.php:315
+msgid "Invia email"
+msgstr ""
+
+#. Author of the plugin
+msgid "Junie (JetBrains)"
+msgstr ""
+
+#: attivita-mappa.php:127
+msgid "Latitudine"
+msgstr ""
+
+#: attivita-mappa.php:131
+msgid "Longitudine"
+msgstr ""
+
+#: attivita-mappa.php:60
+msgid "Modifica Attività"
+msgstr ""
+
+#: attivita-mappa.php:419
+msgid "Nessun risultato"
+msgstr ""
+
+#: attivita-mappa.php:65
+msgid "Nessuna Attività nel cestino"
+msgstr ""
+
+#: attivita-mappa.php:64
+msgid "Nessuna Attività trovata"
+msgstr ""
+
+#: attivita-mappa.php:321
+msgid "Nessuna attività trovata"
+msgstr ""
+
+#: attivita-mappa.php:61
+msgid "Nuova Attività"
+msgstr ""
+
+#: attivita-mappa.php:324
+msgid "Posizione non disponibile: centrataggio su posizione predefinita."
+msgstr ""
+
+#. Description of the plugin
+msgid ""
+"Registra il CPT \"Attività\" con tassonomia gerarchica e shortcode "
+"[attivita_mappa] per mostrare una mappa Leaflet con clustering e "
+"geolocalizzazione."
+msgstr ""
+
+#: attivita-mappa.php:420
+msgid "Ricerca…"
+msgstr ""
+
+#: attivita-mappa.php:317
+msgid "Scopri di più"
+msgstr ""
+
+#: attivita-mappa.php:424
+msgctxt "search results: plural"
+msgid "%d attività trovate"
+msgstr ""
+
+#: attivita-mappa.php:423
+msgctxt "search results: singular"
+msgid "%d attività trovata"
+msgstr ""
+
+#: attivita-mappa.php:100
+msgid "Sito web"
+msgstr ""
+
+#: attivita-mappa.php:326
+msgctxt "social network name"
+msgid "Facebook"
+msgstr ""
+
+#: attivita-mappa.php:327
+msgctxt "social network name"
+msgid "Instagram"
+msgstr ""
+
+#: attivita-mappa.php:328
+msgctxt "social network name (formerly Twitter)"
+msgid "X"
+msgstr ""
+
+#: attivita-mappa.php:116
+msgid ""
+"Suggerimenti Google se è configurata una API key; in alternativa usa ricerca "
+"OSM. Oppure clicca sulla mappa."
+msgstr ""
+
+#: attivita-mappa.php:109
+msgid "Telefono"
+msgstr ""
+
+#: attivita-mappa.php:66
+msgid "Tutte le Attività"
+msgstr ""
+
+#: attivita-mappa.php:320 attivita-mappa.php:457
+msgid "Tutte le categorie"
+msgstr ""
+
+#: attivita-mappa.php:151
+msgid "Twitter/X URL"
+msgstr ""
+
+#: attivita-mappa.php:118 attivita-mappa.php:218
+msgid "Usa la mia posizione"
+msgstr ""
+
+#: attivita-mappa.php:62
+msgid "Vedi Attività"
+msgstr ""
+
+#: attivita-mappa.php:314
+msgid "Visita il sito"
+msgstr ""
