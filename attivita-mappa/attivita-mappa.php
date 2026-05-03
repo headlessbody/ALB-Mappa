@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Attività Mappa (Leaflet + CPT)
  * Description: Registra il CPT "Attività" con tassonomia gerarchica e shortcode [attivita_mappa] per mostrare una mappa Leaflet con clustering e geolocalizzazione.
- * Version: 1.1.0
+ * Version: 1.2.13
  * Author: Junie (JetBrains)
  * Text Domain: attivita-mappa
  * Domain Path: /languages
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) { exit; }
 class AM_Attivita_Mappa_Plugin {
     const POST_TYPE = 'attivita';
     const TAXONOMY = 'attivita_categoria';
-    const VERSION = '1.0.1';
+    const VERSION = '1.2.13';
 
     public function __construct() {
         add_action('init', [$this, 'load_textdomain']);
@@ -27,6 +27,24 @@ class AM_Attivita_Mappa_Plugin {
         // Shortcodes
         add_shortcode('attivita_mappa', [$this, 'shortcode_attivita_mappa']);
         add_shortcode('attivita_categorie', [$this, 'shortcode_attivita_categorie']);
+        // Field shortcodes for Elementor templates / content
+        add_shortcode('attivita_field', [$this, 'shortcode_attivita_field']);
+        add_shortcode('attivita_address', [$this, 'shortcode_attivita_address']);
+        add_shortcode('attivita_website', [$this, 'shortcode_attivita_website']);
+        add_shortcode('attivita_email', [$this, 'shortcode_attivita_email']);
+        add_shortcode('attivita_phone', [$this, 'shortcode_attivita_phone']);
+        add_shortcode('attivita_instagram', [$this, 'shortcode_attivita_instagram']);
+        add_shortcode('attivita_facebook', [$this, 'shortcode_attivita_facebook']);
+        add_shortcode('attivita_categories', [$this, 'shortcode_attivita_categories_field']);
+        add_shortcode('attivita_permalink', [$this, 'shortcode_attivita_permalink']);
+        add_shortcode('attivita_title', [$this, 'shortcode_attivita_title']);
+        add_shortcode('attivita_excerpt', [$this, 'shortcode_attivita_excerpt']);
+        add_shortcode('attivita_directions', [$this, 'shortcode_attivita_directions']);
+        add_shortcode('attivita_gallery', [$this, 'shortcode_attivita_gallery']);
+        // Button: Scheda completa (open activity page)
+        add_shortcode('attivita_scheda_completa', [$this, 'shortcode_attivita_scheda_completa']);
+        // Orari shortcode
+        add_shortcode('attivita_orari', [$this, 'shortcode_attivita_orari']);
         
         // Admin: columns for taxonomy list to show category image
         add_filter('manage_edit-' . self::TAXONOMY . '_columns', function($cols){
@@ -314,9 +332,14 @@ class AM_Attivita_Mappa_Plugin {
             <p class="description"><?php _e('Inserisci le coordinate nel formato restituito da Google Maps: latitudine, longitudine (esempio: 45.09344761901755, 7.69561707837524).', 'attivita-mappa'); ?></p>
         </div>
         <div class="am-field">
-            <label for="am_gallery"><?php _e('Galleria (ID allegati separati da virgola)', 'attivita-mappa'); ?></label>
-            <input type="text" id="am_gallery" name="am_gallery" value="<?php echo esc_attr($fields['gallery']); ?>" class="widefat" />
-            <p class="description"><?php _e('Inserisci gli ID delle immagini (media) separati da virgola.', 'attivita-mappa'); ?></p>
+            <label for="am_gallery"><?php _e('Galleria immagini', 'attivita-mappa'); ?></label>
+            <input type="text" id="am_gallery" name="am_gallery" value="<?php echo esc_attr($fields['gallery']); ?>" class="widefat" placeholder="es. 12,45,83" />
+            <p class="description"><?php _e('Suggerimento: usa il pulsante per selezionare immagini dalla libreria. Verranno salvati gli ID media separati da virgola.', 'attivita-mappa'); ?></p>
+            <p>
+                <button type="button" class="button am-gallery-upload" data-target="#am_gallery"><?php _e('Seleziona immagini', 'attivita-mappa'); ?></button>
+                <button type="button" class="button link-delete am-gallery-clear" data-target="#am_gallery"><?php _e('Svuota', 'attivita-mappa'); ?></button>
+            </p>
+            <div class="am-gallery-preview" data-source-input="#am_gallery"></div>
         </div>
         <div class="am-inline">
             <div class="am-field" style="flex:1">
@@ -333,9 +356,103 @@ class AM_Attivita_Mappa_Plugin {
             <input type="text" id="am_address" name="am_address" value="<?php echo esc_attr($fields['address']); ?>" class="widefat" />
         </div>
         <?php
+        // Orari settimanali
+        $days = [
+            'mon' => __('Lunedì', 'attivita-mappa'),
+            'tue' => __('Martedì', 'attivita-mappa'),
+            'wed' => __('Mercoledì', 'attivita-mappa'),
+            'thu' => __('Giovedì', 'attivita-mappa'),
+            'fri' => __('Venerdì', 'attivita-mappa'),
+            'sat' => __('Sabato', 'attivita-mappa'),
+            'sun' => __('Domenica', 'attivita-mappa'),
+        ];
+        $hours = isset($fields['hours']) && is_array($fields['hours']) ? $fields['hours'] : [];
+        // Helper to build options (30-min steps) with specific ranges
+        $build_opts = function($startH, $startM, $endH, $endM){
+            $opts = '';
+            for($h=$startH; $h<=$endH; $h++){
+                for($m=0; $m<60; $m+=30){
+                    if($h===$startH && $m<$startM) continue;
+                    if($h===$endH && $m>$endM) break;
+                    if($h===24 && $m>0) break; // no 24:30
+                    $val = sprintf('%02d:%02d', $h, $m);
+                    $opts .= '<option value="'.esc_attr($val).'">'.esc_html($val).'</option>';
+                }
+            }
+            return $opts;
+        };
+        $opts_morning_open  = $build_opts(0,0,13,0);   // 00:00–13:00
+        $opts_morning_close = $build_opts(8,0,13,0);   // 08:00–13:00
+        $opts_after_open    = $build_opts(13,0,18,0);  // 13:00–18:00
+        $opts_after_close   = $build_opts(17,0,24,0);  // 17:00–24:00
+        ?>
+        <div class="am-field">
+            <label><?php _e('Orari settimanali', 'attivita-mappa'); ?></label>
+            <p class="description"><?php _e('Imposta gli orari per ciascun giorno. Mattina: apertura 00:00–13:00, chiusura 08:00–13:00. Pomeriggio: apertura 13:00–18:00, chiusura 17:00–24:00. Nessun valore predefinito e campi non obbligatori. L’orario continuato usa apertura mattino e chiusura pomeriggio.', 'attivita-mappa'); ?></p>
+            <table class="widefat" style="max-width:1000px">
+                <thead>
+                    <tr>
+                        <th><?php _e('Giorno','attivita-mappa'); ?></th>
+                        <th><?php _e('Mattina','attivita-mappa'); ?><br/><small><?php _e('Apertura / Chiusura','attivita-mappa'); ?></small></th>
+                        <th><?php _e('Pomeriggio','attivita-mappa'); ?><br/><small><?php _e('Apertura / Chiusura','attivita-mappa'); ?></small></th>
+                        <th><?php _e('Orario continuato','attivita-mappa'); ?></th>
+                        <th><?php _e('Chiuso','attivita-mappa'); ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach($days as $k=>$label):
+                    $row = isset($hours[$k]) && is_array($hours[$k]) ? $hours[$k] : [];
+                    // Backward compatibility with legacy keys
+                    if(empty($row['morning_open']) && !empty($row['morning_from'])){ $row['morning_open'] = $row['morning_from']; }
+                    if(empty($row['morning_close']) && (!empty($row['morning_to']) || !empty($row['morning_from']))){ $row['morning_close'] = isset($row['morning_to']) ? $row['morning_to'] : '13:00'; }
+                    if(empty($row['afternoon_open']) && (!empty($row['afternoon_from']) || !empty($row['afternoon_to']))){ $row['afternoon_open'] = isset($row['afternoon_from']) ? $row['afternoon_from'] : '13:00'; }
+                    if(empty($row['afternoon_close']) && !empty($row['afternoon_to'])){ $row['afternoon_close'] = $row['afternoon_to']; }
+                    $m_open  = isset($row['morning_open']) ? $row['morning_open'] : '';
+                    $m_close = isset($row['morning_close']) ? $row['morning_close'] : '';
+                    $a_open  = isset($row['afternoon_open']) ? $row['afternoon_open'] : '';
+                    $a_close = isset($row['afternoon_close']) ? $row['afternoon_close'] : '';
+                    $cont = !empty($row['continuato']);
+                    $closed = !empty($row['chiuso']);
+                ?>
+                    <tr>
+                        <td><strong><?php echo esc_html($label); ?></strong></td>
+                        <td>
+                            <select name="am_hours[<?php echo esc_attr($k); ?>][morning_open]">
+                                <option value=""><?php _e('—','attivita-mappa'); ?></option>
+                                <?php echo ($m_open!=='') ? str_replace('value="'.esc_attr($m_open).'"', 'value="'.esc_attr($m_open).'" selected', $opts_morning_open) : $opts_morning_open; ?>
+                            </select>
+                            <select name="am_hours[<?php echo esc_attr($k); ?>][morning_close]">
+                                <option value=""><?php _e('—','attivita-mappa'); ?></option>
+                                <?php echo ($m_close!=='') ? str_replace('value="'.esc_attr($m_close).'"', 'value="'.esc_attr($m_close).'" selected', $opts_morning_close) : $opts_morning_close; ?>
+                            </select>
+                        </td>
+                        <td>
+                            <select name="am_hours[<?php echo esc_attr($k); ?>][afternoon_open]">
+                                <option value=""><?php _e('—','attivita-mappa'); ?></option>
+                                <?php echo ($a_open!=='') ? str_replace('value="'.esc_attr($a_open).'"', 'value="'.esc_attr($a_open).'" selected', $opts_after_open) : $opts_after_open; ?>
+                            </select>
+                            <select name="am_hours[<?php echo esc_attr($k); ?>][afternoon_close]">
+                                <option value=""><?php _e('—','attivita-mappa'); ?></option>
+                                <?php echo ($a_close!=='') ? str_replace('value="'.esc_attr($a_close).'"', 'value="'.esc_attr($a_close).'" selected', $opts_after_close) : $opts_after_close; ?>
+                            </select>
+                        </td>
+                        <td>
+                            <label><input type="checkbox" name="am_hours[<?php echo esc_attr($k); ?>][continuato]" value="1" <?php checked($cont); ?>/> <?php _e('Orario continuato','attivita-mappa'); ?></label>
+                        </td>
+                        <td>
+                            <label><input type="checkbox" name="am_hours[<?php echo esc_attr($k); ?>][chiuso]" value="1" <?php checked($closed); ?>/> <?php _e('Chiuso','attivita-mappa'); ?></label>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php
     }
 
     private function get_fields($post_id) {
+        $hours = get_post_meta($post_id, 'am_hours', true);
+        if (!is_array($hours)) { $hours = []; }
         return [
             'sito' => get_post_meta($post_id, 'am_sito', true),
             'email' => get_post_meta($post_id, 'am_email', true),
@@ -346,6 +463,7 @@ class AM_Attivita_Mappa_Plugin {
             'gallery' => get_post_meta($post_id, 'am_gallery', true),
             'facebook' => get_post_meta($post_id, 'am_facebook', true),
             'instagram' => get_post_meta($post_id, 'am_instagram', true),
+            'hours' => $hours,
         ];
     }
 
@@ -384,6 +502,40 @@ class AM_Attivita_Mappa_Plugin {
                 delete_post_meta($post_id, $key);
             }
         }
+        // Save weekly hours
+        $days_keys = ['mon','tue','wed','thu','fri','sat','sun'];
+        $hours_clean = [];
+        if(isset($_POST['am_hours']) && is_array($_POST['am_hours'])){
+            foreach($days_keys as $dk){
+                $row = isset($_POST['am_hours'][$dk]) && is_array($_POST['am_hours'][$dk]) ? $_POST['am_hours'][$dk] : [];
+                $m_open  = isset($row['morning_open']) ? sanitize_text_field($row['morning_open']) : '';
+                $m_close = isset($row['morning_close']) ? sanitize_text_field($row['morning_close']) : '';
+                $a_open  = isset($row['afternoon_open']) ? sanitize_text_field($row['afternoon_open']) : '';
+                $a_close = isset($row['afternoon_close']) ? sanitize_text_field($row['afternoon_close']) : '';
+                $continuato = !empty($row['continuato']) ? 1 : 0;
+                $chiuso = !empty($row['chiuso']) ? 1 : 0;
+                
+                $is_hhmm = function($v){ return (bool)preg_match('/^\d{2}:\d{2}$/', (string)$v); };
+                // Validate formats and allowed ranges
+                if($m_open!=='' && (!$is_hhmm($m_open) || $m_open<'00:00' || $m_open>'13:00')){ $m_open=''; }
+                if($m_close!=='' && (!$is_hhmm($m_close) || $m_close<'08:00' || $m_close>'13:00')){ $m_close=''; }
+                if($a_open!=='' && (!$is_hhmm($a_open) || $a_open<'13:00' || $a_open>'18:00')){ $a_open=''; }
+                if($a_close!=='' && (!$is_hhmm($a_close) || $a_close<'17:00' || $a_close>'24:00')){ $a_close=''; }
+                // Enforce closing >= opening when both present
+                if($m_open!=='' && $m_close!=='' && $m_close < $m_open){ $m_close = $m_open; }
+                if($a_open!=='' && $a_close!=='' && $a_close < $a_open){ $a_close = $a_open; }
+                
+                $hours_clean[$dk] = [
+                    'morning_open' => $m_open,
+                    'morning_close' => $m_close,
+                    'afternoon_open' => $a_open,
+                    'afternoon_close' => $a_close,
+                    'continuato' => $continuato,
+                    'chiuso' => $chiuso,
+                ];
+            }
+        }
+        update_post_meta($post_id, 'am_hours', $hours_clean);
     }
 
     public function enqueue_assets() {
@@ -395,19 +547,34 @@ class AM_Attivita_Mappa_Plugin {
             wp_enqueue_style('leaflet-markercluster', 'https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css', [], '1.5.3');
             wp_enqueue_style('leaflet-markercluster-default', 'https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css', [], '1.5.3');
         }
-        wp_enqueue_style('am-map-styles', plugin_dir_url(__FILE__) . 'assets/map.css', [], self::VERSION);
+        $map_css_ver = @filemtime(plugin_dir_path(__FILE__) . 'assets/map.css');
+        if(!$map_css_ver){ $map_css_ver = self::VERSION; }
+        wp_enqueue_style('am-map-styles', plugin_dir_url(__FILE__) . 'assets/map.css', [], $map_css_ver);
 
         wp_enqueue_script('leaflet', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', [], '1.9.4', true);
         if ($cluster_enabled) {
             wp_enqueue_script('leaflet-markercluster', 'https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js', ['leaflet'], '1.5.3', true);
-            wp_enqueue_script('am-map-js', plugin_dir_url(__FILE__) . 'assets/map.js', ['leaflet', 'leaflet-markercluster'], self::VERSION, true);
+            $map_js_ver = @filemtime(plugin_dir_path(__FILE__) . 'assets/map.js');
+            if(!$map_js_ver){ $map_js_ver = self::VERSION; }
+            wp_enqueue_script('am-map-js', plugin_dir_url(__FILE__) . 'assets/map.js', ['leaflet', 'leaflet-markercluster'], $map_js_ver, true);
         } else {
-            wp_enqueue_script('am-map-js', plugin_dir_url(__FILE__) . 'assets/map.js', ['leaflet'], self::VERSION, true);
+            $map_js_ver = @filemtime(plugin_dir_path(__FILE__) . 'assets/map.js');
+            if(!$map_js_ver){ $map_js_ver = self::VERSION; }
+            wp_enqueue_script('am-map-js', plugin_dir_url(__FILE__) . 'assets/map.js', ['leaflet'], $map_js_ver, true);
         }
 
         // Search assets (autocomplete)
-        wp_register_style('am-search-style', plugins_url('assets/search.css', __FILE__), [], self::VERSION);
-        wp_register_script('am-search', plugins_url('assets/search.js', __FILE__), [], self::VERSION, true);
+        $search_css_ver = @filemtime(plugin_dir_path(__FILE__) . 'assets/search.css');
+        if(!$search_css_ver){ $search_css_ver = self::VERSION; }
+        wp_register_style('am-search-style', plugins_url('assets/search.css', __FILE__), [], $search_css_ver);
+        $search_js_ver = @filemtime(plugin_dir_path(__FILE__) . 'assets/search.js');
+        if(!$search_js_ver){ $search_js_ver = self::VERSION; }
+        wp_register_script('am-search', plugins_url('assets/search.js', __FILE__), [], $search_js_ver, true);
+
+        // Language persistence (TranslatePress): enqueue lightweight helper
+        $lang_js_ver = @filemtime(plugin_dir_path(__FILE__) . 'assets/lang.js');
+        if(!$lang_js_ver){ $lang_js_ver = self::VERSION; }
+        wp_enqueue_script('am-lang', plugin_dir_url(__FILE__) . 'assets/lang.js', [], $lang_js_ver, true);
     }
 
     public function enqueue_admin_assets($hook) {
@@ -416,8 +583,13 @@ class AM_Attivita_Mappa_Plugin {
         if ('post.php' == $hook || 'post-new.php' == $hook) {
             if (is_object($screen) && $screen->post_type == self::POST_TYPE) {
                 wp_enqueue_style('wp-color-picker');
-                wp_enqueue_style('am-admin-styles', plugin_dir_url(__FILE__) . 'assets/admin.css', [], self::VERSION);
-                wp_enqueue_script('am-admin-js', plugin_dir_url(__FILE__) . 'assets/admin.js', ['wp-color-picker', 'jquery'], self::VERSION, true);
+                if(function_exists('wp_enqueue_media')){ wp_enqueue_media(); }
+                $admin_css_ver = @filemtime(plugin_dir_path(__FILE__) . 'assets/admin.css');
+                if(!$admin_css_ver){ $admin_css_ver = self::VERSION; }
+                wp_enqueue_style('am-admin-styles', plugin_dir_url(__FILE__) . 'assets/admin.css', [], $admin_css_ver);
+                $admin_js_ver = @filemtime(plugin_dir_path(__FILE__) . 'assets/admin.js');
+                if(!$admin_js_ver){ $admin_js_ver = self::VERSION; }
+                wp_enqueue_script('am-admin-js', plugin_dir_url(__FILE__) . 'assets/admin.js', ['wp-color-picker', 'jquery'], $admin_js_ver, true);
                 wp_localize_script('am-admin-js', 'AM_ADMIN_DATA', [
                     'ajax_url' => admin_url('admin-ajax.php'),
                     'nonce' => wp_create_nonce('am_admin_nonce'),
@@ -428,13 +600,30 @@ class AM_Attivita_Mappa_Plugin {
         if (is_object($screen) && $screen->id === 'edit-' . self::TAXONOMY) {
             wp_enqueue_media();
             // Reuse admin.js to attach uploader handlers
-            wp_enqueue_script('am-admin-js', plugin_dir_url(__FILE__) . 'assets/admin.js', ['jquery'], self::VERSION, true);
+            $admin_js_ver2 = @filemtime(plugin_dir_path(__FILE__) . 'assets/admin.js');
+            if(!$admin_js_ver2){ $admin_js_ver2 = self::VERSION; }
+            wp_enqueue_script('am-admin-js', plugin_dir_url(__FILE__) . 'assets/admin.js', ['jquery'], $admin_js_ver2, true);
         }
     }
 
     private function get_settings(){
         $opt = get_option('am_settings', []);
         $defaults = [
+            // Map padding (desktop px)
+            'map_pad_top' => 0,
+            'map_pad_right' => 0,
+            'map_pad_bottom' => 0,
+            'map_pad_left' => 0,
+            // Map padding mobile (px)
+            'map_pad_m_top' => 0,
+            'map_pad_m_right' => 0,
+            'map_pad_m_bottom' => 0,
+            'map_pad_m_left' => 0,
+            // Sticky header (Elementor)
+            'enable_header' => 0,
+            'header_template_id' => '',
+            'header_vh' => 15,
+            // Sticky footer (Elementor)
             'enable_footer' => 0,
             'footer_template_id' => '',
             'footer_height' => '80px',
@@ -452,6 +641,10 @@ class AM_Attivita_Mappa_Plugin {
             'popup_button_text_color' => '',
             'popup_button_hover_bg_color' => '',
             'popup_button_hover_text_color' => '',
+            // Template popup desktop
+            'desktop_popup_template_id' => '',
+            // Hours behavior
+            'hours_undefined_as_open' => 0,
             // Clustering (MarkerCluster)
             'cluster_enabled' => 0,
             'cluster_disable_at_zoom' => '', // empty = default
@@ -460,13 +653,41 @@ class AM_Attivita_Mappa_Plugin {
             'cluster_show_coverage' => 0,
             'cluster_zoom_to_bounds' => 1,
             // Mobile modal settings
-            'mobile_modal_header_image_url' => '',
-            'mobile_modal_header_image_link' => '',
             'mobile_modal_header_height' => 100,
             'mobile_modal_header_vh' => 30,
             'mobile_modal_show_more' => 1,
+            // Mobile modal size (small dialog)
+            'mobile_modal_width' => 360,
+            'mobile_modal_height' => 520,
+                        // Mobile modal directions button
+                        'mobile_modal_show_directions' => 1,
+                        'mobile_modal_directions_label' => __('Indicazioni', 'attivita-mappa'),
+                        'mobile_modal_directions_icon' => '↪',
+                        // Icone per link dei contatti/social mostrati dagli shortcode
+                        'social_facebook_icon_url' => '',
+                        'social_facebook_icon_size' => 18,
+                        'social_instagram_icon_url' => '',
+                        'social_instagram_icon_size' => 18,
+                        'social_website_icon_url' => '',
+                        'social_website_icon_size' => 18,
+                        'social_email_icon_url' => '',
+                        'social_email_icon_size' => 18,
+                        'social_phone_icon_url' => '',
+                        'social_phone_icon_size' => 18,
+                        // Mobile layout heights (vh) for map and search footer
+                        'mobile_map_vh' => 70,
+                        'mobile_search_vh' => 30,
+                        // Mobile search compactness
+                        'mobile_search_compact_scale' => 100,
+                                    // Gallery
+                                    'gallery_image_size' => 'large',
         ];
-        return wp_parse_args($opt, $defaults);
+        $settings = wp_parse_args($opt, $defaults);
+        // Register dynamic label with TranslatePress so it can be translated
+        if (function_exists('do_action') && isset($settings['cat_dd_all_label'])) {
+            do_action('trp_register_string', (string) $settings['cat_dd_all_label'], 'attivita-mappa', 'cat_dropdown_all_label', false);
+        }
+        return $settings;
     }
 
     public function register_admin_pages(){
@@ -484,10 +705,17 @@ class AM_Attivita_Mappa_Plugin {
         if (!current_user_can('manage_options')) return;
         // Ensure media uploader available for image field and our admin script for upload button
         if(function_exists('wp_enqueue_media')){ wp_enqueue_media(); }
-        wp_enqueue_script('am-admin-js', plugin_dir_url(__FILE__) . 'assets/admin.js', ['jquery'], self::VERSION, true);
+        $admin_js_ver3 = @filemtime(plugin_dir_path(__FILE__) . 'assets/admin.js');
+        if(!$admin_js_ver3){ $admin_js_ver3 = self::VERSION; }
+        wp_enqueue_script('am-admin-js', plugin_dir_url(__FILE__) . 'assets/admin.js', ['jquery'], $admin_js_ver3, true);
         $saved = false;
         if (isset($_POST['am_settings_nonce']) && wp_verify_nonce($_POST['am_settings_nonce'], 'am_save_settings')){
             $opt = [
+                // Sticky header
+                'enable_header' => isset($_POST['am_enable_header']) ? 1 : 0,
+                'header_template_id' => isset($_POST['am_header_template_id']) ? intval($_POST['am_header_template_id']) : '',
+                'header_vh' => (function(){ $v = isset($_POST['am_header_vh']) ? intval($_POST['am_header_vh']) : 15; if($v < 5) $v = 5; if($v > 50) $v = 50; return $v; })(),
+                // Sticky footer
                 'enable_footer' => isset($_POST['am_enable_footer']) ? 1 : 0,
                 'footer_template_id' => isset($_POST['am_footer_template_id']) ? intval($_POST['am_footer_template_id']) : '',
                 'footer_height' => isset($_POST['am_footer_height']) ? sanitize_text_field($_POST['am_footer_height']) : '80px',
@@ -505,6 +733,10 @@ class AM_Attivita_Mappa_Plugin {
                 'popup_button_text_color' => isset($_POST['am_popup_button_text_color']) ? sanitize_text_field($_POST['am_popup_button_text_color']) : '',
                 'popup_button_hover_bg_color' => isset($_POST['am_popup_button_hover_bg_color']) ? sanitize_text_field($_POST['am_popup_button_hover_bg_color']) : '',
                 'popup_button_hover_text_color' => isset($_POST['am_popup_button_hover_text_color']) ? sanitize_text_field($_POST['am_popup_button_hover_text_color']) : '',
+                // Template popup desktop
+                'desktop_popup_template_id' => isset($_POST['am_desktop_popup_template_id']) ? intval($_POST['am_desktop_popup_template_id']) : '',
+                // Hours behavior
+                'hours_undefined_as_open' => isset($_POST['am_hours_undefined_as_open']) ? 1 : 0,
                 // Clustering
                 'cluster_enabled' => isset($_POST['am_cluster_enabled']) ? 1 : 0,
                 'cluster_disable_at_zoom' => isset($_POST['am_cluster_disable_at_zoom']) ? sanitize_text_field($_POST['am_cluster_disable_at_zoom']) : '',
@@ -513,12 +745,48 @@ class AM_Attivita_Mappa_Plugin {
                 'cluster_show_coverage' => isset($_POST['am_cluster_show_coverage']) ? 1 : 0,
                 'cluster_zoom_to_bounds' => isset($_POST['am_cluster_zoom_to_bounds']) ? 1 : 0,
                                 // Mobile modal
-                                'mobile_modal_header_image_url' => isset($_POST['am_mobile_modal_header_image_url']) ? esc_url_raw($_POST['am_mobile_modal_header_image_url']) : '',
-                                'mobile_modal_header_image_link' => isset($_POST['am_mobile_modal_header_image_link']) ? esc_url_raw($_POST['am_mobile_modal_header_image_link']) : '',
                                 'mobile_modal_header_height' => (function(){ $v = isset($_POST['am_mobile_modal_header_height']) ? intval($_POST['am_mobile_modal_header_height']) : 100; if($v < 50) $v = 50; if($v > 100) $v = 100; return $v; })(),
                                 'mobile_modal_header_vh' => (function(){ $v = isset($_POST['am_mobile_modal_header_vh']) ? intval($_POST['am_mobile_modal_header_vh']) : 30; if($v < 20) $v = 20; if($v > 50) $v = 50; return $v; })(),
-                                'mobile_modal_show_more' => isset($_POST['am_mobile_modal_show_more']) ? 1 : 0, 
+                                'mobile_modal_show_more' => isset($_POST['am_mobile_modal_show_more']) ? 1 : 0,
+                                                // Mobile modal size
+                                                'mobile_modal_width' => (function(){ $v = isset($_POST['am_mobile_modal_width']) ? intval($_POST['am_mobile_modal_width']) : 360; if($v < 240) $v = 240; if($v > 800) $v = 800; return $v; })(),
+                                                'mobile_modal_height' => (function(){ $v = isset($_POST['am_mobile_modal_height']) ? intval($_POST['am_mobile_modal_height']) : 520; if($v < 240) $v = 240; if($v > 1000) $v = 1000; return $v; })(),
+                                                                                // Directions button
+                                                                                'mobile_modal_show_directions' => isset($_POST['am_mobile_modal_show_directions']) ? 1 : 0,
+                                                                                'mobile_modal_directions_label' => isset($_POST['am_mobile_modal_directions_label']) ? sanitize_text_field($_POST['am_mobile_modal_directions_label']) : __('Indicazioni','attivita-mappa'),
+                                                                                'mobile_modal_directions_icon' => isset($_POST['am_mobile_modal_directions_icon']) ? wp_kses_post($_POST['am_mobile_modal_directions_icon']) : '↪',
+                                                                                // Icone per contatti/social usate dagli shortcode
+                                                                                'social_facebook_icon_url' => isset($_POST['am_social_facebook_icon_url']) ? esc_url_raw($_POST['am_social_facebook_icon_url']) : '',
+                                                                                'social_facebook_icon_size' => (function(){ $v = isset($_POST['am_social_facebook_icon_size']) ? intval($_POST['am_social_facebook_icon_size']) : 18; if($v < 10) $v = 10; if($v > 96) $v = 96; return $v; })(),
+                                                                                'social_instagram_icon_url' => isset($_POST['am_social_instagram_icon_url']) ? esc_url_raw($_POST['am_social_instagram_icon_url']) : '',
+                                                                                'social_instagram_icon_size' => (function(){ $v = isset($_POST['am_social_instagram_icon_size']) ? intval($_POST['am_social_instagram_icon_size']) : 18; if($v < 10) $v = 10; if($v > 96) $v = 96; return $v; })(),
+                                                                                'social_website_icon_url' => isset($_POST['am_social_website_icon_url']) ? esc_url_raw($_POST['am_social_website_icon_url']) : '',
+                                                                                'social_website_icon_size' => (function(){ $v = isset($_POST['am_social_website_icon_size']) ? intval($_POST['am_social_website_icon_size']) : 18; if($v < 10) $v = 10; if($v > 96) $v = 96; return $v; })(),
+                                                                                'social_email_icon_url' => isset($_POST['am_social_email_icon_url']) ? esc_url_raw($_POST['am_social_email_icon_url']) : '',
+                                                                                'social_email_icon_size' => (function(){ $v = isset($_POST['am_social_email_icon_size']) ? intval($_POST['am_social_email_icon_size']) : 18; if($v < 10) $v = 10; if($v > 96) $v = 96; return $v; })(),
+                                                                                'social_phone_icon_url' => isset($_POST['am_social_phone_icon_url']) ? esc_url_raw($_POST['am_social_phone_icon_url']) : '',
+                                                                                'social_phone_icon_size' => (function(){ $v = isset($_POST['am_social_phone_icon_size']) ? intval($_POST['am_social_phone_icon_size']) : 18; if($v < 10) $v = 10; if($v > 96) $v = 96; return $v; })(),
+                                                                                // Mobile layout heights (vh)
+                                                                                'mobile_map_vh' => (function(){ $v = isset($_POST['am_mobile_map_vh']) ? intval($_POST['am_mobile_map_vh']) : 70; if($v < 40) $v = 40; if($v > 100) $v = 100; return $v; })(),
+                                                                                'mobile_search_vh' => (function(){ $v = isset($_POST['am_mobile_search_vh']) ? intval($_POST['am_mobile_search_vh']) : 30; if($v < 10) $v = 10; if($v > 60) $v = 60; return $v; })(),
+                                                                                // Mobile search compactness scale (%) 60–100
+                                                                                'mobile_search_compact_scale' => (function(){ $v = isset($_POST['am_mobile_search_compact_scale']) ? intval($_POST['am_mobile_search_compact_scale']) : 100; if($v < 60) $v = 60; if($v > 100) $v = 100; return $v; })(),
+                                                                                // Gallery defaults
+                                                                                'gallery_image_size' => (function(){ $v = isset($_POST['am_gallery_image_size']) ? sanitize_key($_POST['am_gallery_image_size']) : 'large'; return $v; })(),
+                                                                                                // Map padding (desktop/mobile px)
+                                                                                                'map_pad_top' => (isset($_POST['am_map_pad_top']) ? max(0, intval($_POST['am_map_pad_top'])) : 0),
+                                                                                                'map_pad_right' => (isset($_POST['am_map_pad_right']) ? max(0, intval($_POST['am_map_pad_right'])) : 0),
+                                                                                                'map_pad_bottom' => (isset($_POST['am_map_pad_bottom']) ? max(0, intval($_POST['am_map_pad_bottom'])) : 0),
+                                                                                                'map_pad_left' => (isset($_POST['am_map_pad_left']) ? max(0, intval($_POST['am_map_pad_left'])) : 0),
+                                                                                                'map_pad_m_top' => (isset($_POST['am_map_pad_m_top']) ? max(0, intval($_POST['am_map_pad_m_top'])) : 0),
+                                                                                                'map_pad_m_right' => (isset($_POST['am_map_pad_m_right']) ? max(0, intval($_POST['am_map_pad_m_right'])) : 0),
+                                                                                                'map_pad_m_bottom' => (isset($_POST['am_map_pad_m_bottom']) ? max(0, intval($_POST['am_map_pad_m_bottom'])) : 0),
+                                                                                                'map_pad_m_left' => (isset($_POST['am_map_pad_m_left']) ? max(0, intval($_POST['am_map_pad_m_left'])) : 0),
             ];
+            // Register the dynamic "All" label with TranslatePress for translation
+            if (function_exists('do_action') && isset($opt['cat_dd_all_label'])) {
+                do_action('trp_register_string', (string) $opt['cat_dd_all_label'], 'attivita-mappa', 'cat_dropdown_all_label', false);
+            }
             update_option('am_settings', $opt);
             $saved = true;
         }
@@ -529,6 +797,22 @@ class AM_Attivita_Mappa_Plugin {
           <?php if($saved): ?><div class="updated notice"><p><?php esc_html_e('Impostazioni salvate.', 'attivita-mappa'); ?></p></div><?php endif; ?>
           <form method="post">
             <?php wp_nonce_field('am_save_settings', 'am_settings_nonce'); ?>
+            <h2><?php esc_html_e('Header sticky (Elementor)', 'attivita-mappa'); ?></h2>
+            <table class="form-table" role="presentation">
+              <tr>
+                <th scope="row"><?php esc_html_e('Abilita header sticky', 'attivita-mappa'); ?></th>
+                <td><label><input type="checkbox" name="am_enable_header" value="1" <?php checked($s['enable_header'], 1); ?>/> <?php esc_html_e('Abilita', 'attivita-mappa'); ?></label></td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('ID Template Elementor (header)', 'attivita-mappa'); ?></th>
+                <td><input type="number" name="am_header_template_id" value="<?php echo esc_attr($s['header_template_id']); ?>" class="regular-text" /></td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Altezza header su mobile (vh)', 'attivita-mappa'); ?></th>
+                <td><input type="number" name="am_header_vh" value="<?php echo isset($s['header_vh']) ? intval($s['header_vh']) : 15; ?>" class="small-text" min="5" max="50" step="1" /></td>
+              </tr>
+            </table>
+
             <h2><?php esc_html_e('Footer sticky (Elementor)', 'attivita-mappa'); ?></h2>
             <table class="form-table" role="presentation">
               <tr>
@@ -542,6 +826,59 @@ class AM_Attivita_Mappa_Plugin {
               <tr>
                 <th scope="row"><?php esc_html_e('Altezza footer (CSS)', 'attivita-mappa'); ?></th>
                 <td><input type="text" name="am_footer_height" value="<?php echo esc_attr($s['footer_height']); ?>" class="regular-text" placeholder="80px" /></td>
+              </tr>
+            </table>
+
+            <h2><?php esc_html_e('Mobile: dimensioni mappa e footer ricerca', 'attivita-mappa'); ?></h2>
+            <p class="description"><?php esc_html_e('Imposta le altezze in viewport height (vh) per dispositivi mobili. La mappa userà la prima altezza, i campi di ricerca in basso useranno la seconda.', 'attivita-mappa'); ?></p>
+            <table class="form-table" role="presentation">
+              <tr>
+                <th scope="row"><?php esc_html_e('Altezza mappa (vh) su mobile', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="number" name="am_mobile_map_vh" value="<?php echo isset($s['mobile_map_vh']) ? intval($s['mobile_map_vh']) : 70; ?>" class="small-text" min="40" max="100" step="1" />
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Altezza campi ricerca (vh) su mobile', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="number" name="am_mobile_search_vh" value="<?php echo isset($s['mobile_search_vh']) ? intval($s['mobile_search_vh']) : 30; ?>" class="small-text" min="10" max="60" step="1" />
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Compattezza campi ricerca su mobile (%)', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="number" name="am_mobile_search_compact_scale" value="<?php echo isset($s['mobile_search_compact_scale']) ? intval($s['mobile_search_compact_scale']) : 100; ?>" class="small-text" min="60" max="100" step="5" />
+                  <p class="description"><?php esc_html_e('Riduce proporzionalmente dimensioni e spazi del form nel footer su mobile. 100% = dimensione normale.', 'attivita-mappa'); ?></p>
+                </td>
+              </tr>
+            </table>
+
+            <h2><?php esc_html_e('Padding mappa (desktop e mobile)', 'attivita-mappa'); ?></h2>
+            <p class="description"><?php esc_html_e('Imposta un padding interno al contenitore della mappa, diverso per desktop e mobile. Valori in pixel.', 'attivita-mappa'); ?></p>
+            <table class="form-table" role="presentation">
+              <tr>
+                <th scope="row"><?php esc_html_e('Desktop (px)', 'attivita-mappa'); ?></th>
+                <td>
+                  <label><?php esc_html_e('Alto', 'attivita-mappa'); ?> <input type="number" name="am_map_pad_top" value="<?php echo esc_attr(intval($s['map_pad_top'])); ?>" class="small-text" min="0" step="1" /></label>
+                  &nbsp;
+                  <label><?php esc_html_e('Destro', 'attivita-mappa'); ?> <input type="number" name="am_map_pad_right" value="<?php echo esc_attr(intval($s['map_pad_right'])); ?>" class="small-text" min="0" step="1" /></label>
+                  &nbsp;
+                  <label><?php esc_html_e('Basso', 'attivita-mappa'); ?> <input type="number" name="am_map_pad_bottom" value="<?php echo esc_attr(intval($s['map_pad_bottom'])); ?>" class="small-text" min="0" step="1" /></label>
+                  &nbsp;
+                  <label><?php esc_html_e('Sinistro', 'attivita-mappa'); ?> <input type="number" name="am_map_pad_left" value="<?php echo esc_attr(intval($s['map_pad_left'])); ?>" class="small-text" min="0" step="1" /></label>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Mobile (px)', 'attivita-mappa'); ?></th>
+                <td>
+                  <label><?php esc_html_e('Alto', 'attivita-mappa'); ?> <input type="number" name="am_map_pad_m_top" value="<?php echo esc_attr(intval($s['map_pad_m_top'])); ?>" class="small-text" min="0" step="1" /></label>
+                  &nbsp;
+                  <label><?php esc_html_e('Destro', 'attivita-mappa'); ?> <input type="number" name="am_map_pad_m_right" value="<?php echo esc_attr(intval($s['map_pad_m_right'])); ?>" class="small-text" min="0" step="1" /></label>
+                  &nbsp;
+                  <label><?php esc_html_e('Basso', 'attivita-mappa'); ?> <input type="number" name="am_map_pad_m_bottom" value="<?php echo esc_attr(intval($s['map_pad_m_bottom'])); ?>" class="small-text" min="0" step="1" /></label>
+                  &nbsp;
+                  <label><?php esc_html_e('Sinistro', 'attivita-mappa'); ?> <input type="number" name="am_map_pad_m_left" value="<?php echo esc_attr(intval($s['map_pad_m_left'])); ?>" class="small-text" min="0" step="1" /></label>
+                </td>
               </tr>
             </table>
 
@@ -562,6 +899,21 @@ class AM_Attivita_Mappa_Plugin {
               <tr>
                 <th scope="row"><?php esc_html_e('Etichetta opzione "Tutte"', 'attivita-mappa'); ?></th>
                 <td><input type="text" name="am_cat_dd_all_label" value="<?php echo esc_attr($s['cat_dd_all_label']); ?>" class="regular-text" /></td>
+              </tr>
+            </table>
+
+            <h2><?php esc_html_e('Orari: comportamento predefinito', 'attivita-mappa'); ?></h2>
+            <p class="description"><?php esc_html_e('Decidi come considerare le attività che non hanno orari definiti per il giorno corrente (usato nel filtro/indicatore "aperto ora").', 'attivita-mappa'); ?></p>
+            <table class="form-table" role="presentation">
+              <tr>
+                <th scope="row"><?php esc_html_e('Attività senza orari definiti', 'attivita-mappa'); ?></th>
+                <td>
+                  <label>
+                    <input type="checkbox" name="am_hours_undefined_as_open" value="1" <?php checked(!empty($s['hours_undefined_as_open']), 1); ?>/>
+                    <?php esc_html_e('Trattale come APERTE', 'attivita-mappa'); ?>
+                  </label>
+                  <p class="description"><?php esc_html_e('Se disattivato, verranno considerate CHIUSE (default). Questa impostazione influisce solo sulla logica "aperto ora" della mappa.', 'attivita-mappa'); ?></p>
+                </td>
               </tr>
             </table>
 
@@ -595,21 +947,8 @@ class AM_Attivita_Mappa_Plugin {
             </table>
 
             <h2><?php esc_html_e('Modale mobile (solo su schermi piccoli)', 'attivita-mappa'); ?></h2>
-            <p class="description"><?php esc_html_e('Quando l\'utente tocca un marker da mobile, si apre un modale a tutto schermo. Qui puoi impostare l\'immagine di intestazione e il link associato.', 'attivita-mappa'); ?></p>
+            <p class="description"><?php esc_html_e('Quando l\'utente tocca un marker da mobile, si apre un modale a tutto schermo. Qui puoi impostare dimensioni e pulsanti della modale.', 'attivita-mappa'); ?></p>
             <table class="form-table" role="presentation">
-              <tr>
-                <th scope="row"><?php esc_html_e('URL immagine intestazione', 'attivita-mappa'); ?></th>
-                <td>
-                  <input type="url" id="am_mobile_modal_header_image_url" name="am_mobile_modal_header_image_url" value="<?php echo esc_attr($s['mobile_modal_header_image_url']); ?>" class="regular-text" placeholder="https://..." />
-                  <button type="button" class="button am-image-upload" data-target="#am_mobile_modal_header_image_url"><?php esc_html_e('Scegli immagine', 'attivita-mappa'); ?></button>
-                </td>
-              </tr>
-              <tr>
-                <th scope="row"><?php esc_html_e('Link immagine (facoltativo)', 'attivita-mappa'); ?></th>
-                <td>
-                  <input type="url" id="am_mobile_modal_header_image_link" name="am_mobile_modal_header_image_link" value="<?php echo esc_attr($s['mobile_modal_header_image_link']); ?>" class="regular-text" placeholder="https://..." />
-                </td>
-              </tr>
               <tr>
                 <th scope="row"><?php esc_html_e('Altezza immagine (vh)', 'attivita-mappa'); ?></th>
                 <td>
@@ -618,9 +957,171 @@ class AM_Attivita_Mappa_Plugin {
                 </td>
               </tr>
               <tr>
+                <th scope="row"><?php esc_html_e('Dimensioni popup (mobile)', 'attivita-mappa'); ?></th>
+                <td>
+                  <label><?php esc_html_e('Larghezza (px):', 'attivita-mappa'); ?> <input type="number" id="am_mobile_modal_width" name="am_mobile_modal_width" value="<?php echo esc_attr( intval($s['mobile_modal_width']) ); ?>" class="small-text" min="240" max="800" step="10" /></label>
+                  &nbsp;&nbsp;
+                  <label><?php esc_html_e('Altezza (px):', 'attivita-mappa'); ?> <input type="number" id="am_mobile_modal_height" name="am_mobile_modal_height" value="<?php echo esc_attr( intval($s['mobile_modal_height']) ); ?>" class="small-text" min="240" max="1000" step="10" /></label>
+                  <p class="description"><?php esc_html_e('Dimensioni del popup modale che appare sopra la mappa su dispositivi mobili.', 'attivita-mappa'); ?></p>
+                </td>
+              </tr>
+              <tr>
                 <th scope="row"><?php esc_html_e('Mostra pulsante "Scopri di più" su mobile', 'attivita-mappa'); ?></th>
                 <td>
                   <label><input type="checkbox" name="am_mobile_modal_show_more" value="1" <?php checked(!empty($s['mobile_modal_show_more']), 1); ?>/> <?php esc_html_e('Sì, mostra il pulsante', 'attivita-mappa'); ?></label>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Mostra pulsante Indicazioni', 'attivita-mappa'); ?></th>
+                <td>
+                  <label><input type="checkbox" name="am_mobile_modal_show_directions" value="1" <?php checked(!empty($s['mobile_modal_show_directions']), 1); ?>/>
+                  <?php esc_html_e('Sì, mostra il pulsante con link alle indicazioni (Google Maps)', 'attivita-mappa'); ?></label>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Etichetta pulsante Indicazioni', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="text" name="am_mobile_modal_directions_label" value="<?php echo esc_attr($s['mobile_modal_directions_label']); ?>" class="regular-text" placeholder="<?php esc_attr_e('Indicazioni','attivita-mappa'); ?>" />
+                  <p class="description"><?php esc_html_e('Testo del pulsante nella modale mobile. È traducibile con TranslatePress.', 'attivita-mappa'); ?></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Icona pulsante Indicazioni (HTML)', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="text" name="am_mobile_modal_directions_icon" value="<?php echo esc_attr($s['mobile_modal_directions_icon']); ?>" class="regular-text" placeholder="↪" />
+                  <p class="description"><?php esc_html_e('HTML semplice per l\'icona (es. ↪ oppure <i class=\'fa fa-location-arrow\'></i>).', 'attivita-mappa'); ?></p>
+                </td>
+              </tr>
+            </table>
+
+            <h2><?php esc_html_e('Shortcode: icone per link contatti/social', 'attivita-mappa'); ?></h2>
+            <p class="description"><?php esc_html_e('Scegli un\'immagine icona e la dimensione per ciascun tipo di link. Gli shortcode produrranno un\'icona cliccabile che apre il relativo link.', 'attivita-mappa'); ?></p>
+            <table class="form-table" role="presentation">
+              <tr>
+                <th scope="row"><?php esc_html_e('Facebook: immagine icona', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="url" id="am_social_facebook_icon_url" name="am_social_facebook_icon_url" value="<?php echo esc_attr($s['social_facebook_icon_url']); ?>" class="regular-text" placeholder="https://..." />
+                  <button type="button" class="button am-image-upload" data-target="#am_social_facebook_icon_url"><?php esc_html_e('Scegli immagine', 'attivita-mappa'); ?></button>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Facebook: dimensione (px)', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="number" name="am_social_facebook_icon_size" value="<?php echo esc_attr(intval($s['social_facebook_icon_size'])); ?>" class="small-text" min="10" max="96" step="1" />
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Instagram: immagine icona', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="url" id="am_social_instagram_icon_url" name="am_social_instagram_icon_url" value="<?php echo esc_attr($s['social_instagram_icon_url']); ?>" class="regular-text" placeholder="https://..." />
+                  <button type="button" class="button am-image-upload" data-target="#am_social_instagram_icon_url"><?php esc_html_e('Scegli immagine', 'attivita-mappa'); ?></button>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Instagram: dimensione (px)', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="number" name="am_social_instagram_icon_size" value="<?php echo esc_attr(intval($s['social_instagram_icon_size'])); ?>" class="small-text" min="10" max="96" step="1" />
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Website: immagine icona', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="url" id="am_social_website_icon_url" name="am_social_website_icon_url" value="<?php echo esc_attr($s['social_website_icon_url']); ?>" class="regular-text" placeholder="https://..." />
+                  <button type="button" class="button am-image-upload" data-target="#am_social_website_icon_url"><?php esc_html_e('Scegli immagine', 'attivita-mappa'); ?></button>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Website: dimensione (px)', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="number" name="am_social_website_icon_size" value="<?php echo esc_attr(intval($s['social_website_icon_size'])); ?>" class="small-text" min="10" max="96" step="1" />
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Email: immagine icona', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="url" id="am_social_email_icon_url" name="am_social_email_icon_url" value="<?php echo esc_attr($s['social_email_icon_url']); ?>" class="regular-text" placeholder="https://..." />
+                  <button type="button" class="button am-image-upload" data-target="#am_social_email_icon_url"><?php esc_html_e('Scegli immagine', 'attivita-mappa'); ?></button>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Email: dimensione (px)', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="number" name="am_social_email_icon_size" value="<?php echo esc_attr(intval($s['social_email_icon_size'])); ?>" class="small-text" min="10" max="96" step="1" />
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Telefono: immagine icona', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="url" id="am_social_phone_icon_url" name="am_social_phone_icon_url" value="<?php echo esc_attr($s['social_phone_icon_url']); ?>" class="regular-text" placeholder="https://..." />
+                  <button type="button" class="button am-image-upload" data-target="#am_social_phone_icon_url"><?php esc_html_e('Scegli immagine', 'attivita-mappa'); ?></button>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Telefono: dimensione (px)', 'attivita-mappa'); ?></th>
+                <td>
+                  <input type="number" name="am_social_phone_icon_size" value="<?php echo esc_attr(intval($s['social_phone_icon_size'])); ?>" class="small-text" min="10" max="96" step="1" />
+                </td>
+              </tr>
+            </table>
+
+            <h2><?php esc_html_e('Galleria', 'attivita-mappa'); ?></h2>
+            <table class="form-table" role="presentation">
+              <tr>
+                <th scope="row"><?php esc_html_e('Dimensione immagini predefinita', 'attivita-mappa'); ?></th>
+                <td>
+                  <?php $sizes = function_exists('get_intermediate_image_sizes') ? get_intermediate_image_sizes() : []; $sizes = is_array($sizes)? $sizes: []; $sizes = array_values(array_unique(array_merge(['thumbnail','medium','large','full'], $sizes))); ?>
+                  <select name="am_gallery_image_size">
+                    <?php foreach($sizes as $size): ?>
+                      <option value="<?php echo esc_attr($size); ?>" <?php selected(isset($s['gallery_image_size'])?$s['gallery_image_size']:'large', $size); ?>><?php echo esc_html($size); ?></option>
+                    <?php endforeach; ?>
+                  </select>
+                  <p class="description"><?php esc_html_e('Seleziona la misura di immagine di WordPress da usare nello shortcode [attivita_gallery] (puoi sempre sovrascriverla con l’attributo size="").', 'attivita-mappa'); ?></p>
+                </td>
+              </tr>
+            </table>
+
+            <h2><?php esc_html_e('Template Elementor: riferimenti campi', 'attivita-mappa'); ?></h2>
+            <p class="description"><?php esc_html_e('Usa questi shortcode nel widget "Shortcode" di Elementor dentro il template delle Attività (CPT attivita). Funzionano anche nelle pagine normali passando l\'ID con l\'attributo id="".', 'attivita-mappa'); ?></p>
+            <table class="form-table" role="presentation">
+              <tr>
+                <th scope="row"><?php esc_html_e('Shortcode generico', 'attivita-mappa'); ?></th>
+                <td>
+                  <code>[attivita_field key="address"]</code><br/>
+                  <code>[attivita_field key="website" format="link"]</code><br/>
+                  <code>[attivita_field key="email" format="mailto"]</code><br/>
+                  <code>[attivita_field key="phone" format="tel"]</code><br/>
+                  <code>[attivita_field key="categories" sep=", "]</code><br/>
+                  <small><?php esc_html_e('Opzioni: id, format (plain|link|mailto|tel), before, after, before_class, after_class, sep (per categorie). Nota: il campo non viene mostrato se vuoto; before/after sono traducibili con TranslatePress.', 'attivita-mappa'); ?></small>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Alias rapidi', 'attivita-mappa'); ?></th>
+                <td>
+                  <code>[attivita_address]</code>
+                  <code>[attivita_website]</code>
+                  <code>[attivita_email]</code>
+                  <code>[attivita_phone]</code>
+                  <code>[attivita_instagram]</code>
+                  <code>[attivita_facebook]</code>
+                  <code>[attivita_categories]</code>
+                  <code>[attivita_permalink]</code>
+                  <code>[attivita_title]</code>
+                  <code>[attivita_excerpt]</code>
+                  <code>[attivita_directions]</code>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Chiavi supportate (key="...")', 'attivita-mappa'); ?></th>
+                <td>
+                  <code>title</code>, <code>excerpt</code>, <code>content</code>, <code>permalink</code>, <code>address</code>, <code>website</code>/<code>sito</code>, <code>email</code>, <code>phone</code>, <code>facebook</code>, <code>instagram</code>, <code>categories</code>.<br/>
+                  <small><?php esc_html_e('Puoi anche leggere direttamente una meta chiave con prefisso am_, ad es. key="am_address".', 'attivita-mappa'); ?></small>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Esempi con ID', 'attivita-mappa'); ?></th>
+                <td>
+                  <code>[attivita_field key="address" id="123"]</code><br/>
+                  <code>[attivita_website id="123"]</code>
                 </td>
               </tr>
             </table>
@@ -664,6 +1165,12 @@ class AM_Attivita_Mappa_Plugin {
                 <th scope="row"><?php esc_html_e('Colore testo bottone (hover)', 'attivita-mappa'); ?></th>
                 <td><input type="text" name="am_popup_button_hover_text_color" value="<?php echo esc_attr($s['popup_button_hover_text_color']); ?>" class="regular-text" placeholder="#ffffff" /></td>
               </tr>
+              <tr>
+                <th scope="row"><?php esc_html_e('Template popup desktop (ID template Elementor)', 'attivita-mappa'); ?></th>
+                <td><input type="number" name="am_desktop_popup_template_id" value="<?php echo esc_attr($s['desktop_popup_template_id']); ?>" class="regular-text" placeholder="1234" />
+                  <p class="description"><?php esc_html_e('Se impostato, il popup desktop del marker mostrerà l\'output del template selezionato con il contenuto dell\'attività.', 'attivita-mappa'); ?></p>
+                </td>
+              </tr>
             </table>
 
             <p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e('Salva modifiche', 'attivita-mappa'); ?></button></p>
@@ -684,6 +1191,14 @@ class AM_Attivita_Mappa_Plugin {
                 's' => ['type'=>'string','required'=>false],
                 'cat' => ['type'=>'string','required'=>false],
                 'limit' => ['type'=>'integer','required'=>false],
+            ],
+        ]);
+        register_rest_route('attivita-mappa/v1', '/popup-template', [
+            'methods' => 'GET',
+            'callback' => [$this, 'rest_api_popup_template'],
+            'permission_callback' => '__return_true',
+            'args' => [
+                'post_id' => ['type'=>'integer','required'=>true],
             ],
         ]);
     }
@@ -730,6 +1245,33 @@ class AM_Attivita_Mappa_Plugin {
             ];
         }
         return rest_ensure_response($out);
+    }
+
+    public function rest_api_popup_template(\WP_REST_Request $req){
+        $post_id = intval($req->get_param('post_id'));
+        if(!$post_id || get_post_type($post_id) !== self::POST_TYPE){
+            return new \WP_Error('am_invalid_post', __('Attività non valida', 'attivita-mappa'), ['status'=>400]);
+        }
+        $s = $this->get_settings();
+        $tpl_id = !empty($s['desktop_popup_template_id']) ? intval($s['desktop_popup_template_id']) : 0;
+        if(!$tpl_id){
+            return new \WP_Error('am_no_template', __('Nessun template configurato', 'attivita-mappa'), ['status'=>400]);
+        }
+        // Setup post context so dynamic tags/shortcodes can use current post
+        global $post;
+        $old_post = $post;
+        $post = get_post($post_id);
+        if(!$post){ return new \WP_Error('am_invalid_post', __('Attività non valida', 'attivita-mappa'), ['status'=>404]); }
+        setup_postdata($post);
+        // Render the Elementor template
+        $shortcode = '[elementor-template id="'.intval($tpl_id).'"]';
+        $html = do_shortcode($shortcode);
+        // Reset global post
+        wp_reset_postdata();
+        $post = $old_post;
+        // Return raw HTML
+        // Return JSON object to avoid HTML being JSON-escaped as a string in REST output
+        return rest_ensure_response([ 'html' => (string) $html ]);
     }
 
     public function rest_api_get_attivita($request) {
@@ -789,6 +1331,7 @@ class AM_Attivita_Mappa_Plugin {
                 ];
             }, $categories),
             'gallery' => $gallery_urls,
+            'hours' => is_array($fields['hours']) ? $fields['hours'] : [],
             // Global popup style
             'popup_google_font_url' => esc_url($s['popup_google_font_url']),
             'popup_bg_color' => sanitize_text_field($s['popup_bg_color']),
@@ -802,6 +1345,321 @@ class AM_Attivita_Mappa_Plugin {
         ];
 
         return rest_ensure_response($marker_data);
+    }
+
+    /*
+     * Generic shortcode to output an Attività field for Elementor or content
+     * Usage: [attivita_field key="address" id="123" format="plain|link|mailto|tel" before="" after="" empty="hide|show"]
+     */
+    public function shortcode_attivita_field($atts, $content = null){
+        $a = shortcode_atts([
+            'key' => '',
+            'id' => '',
+            'format' => 'plain', // plain|link|mailto|tel
+            'before' => '',
+            'after' => '',
+            'before_class' => '',
+            'after_class' => '',
+            // 'empty' is deprecated: field never renders when empty per new requirement
+            'empty' => 'hide',
+            'sep' => ', ', // for categories
+        ], $atts, 'attivita_field');
+        $key = strtolower(trim($a['key']));
+        $post_id = 0;
+        if ($a['id'] !== '') { $post_id = intval($a['id']); }
+        if (!$post_id) { $post_id = get_the_ID(); }
+        if (!$post_id) { return ''; }
+        // Get post and ensure it exists
+        $post = get_post($post_id);
+        if (!$post) { return ''; }
+        // Fetch fields
+        $fields = $this->get_fields($post_id);
+        $val = '';
+        switch ($key) {
+            case 'title': case 'post_title': $val = get_the_title($post_id); break;
+            case 'excerpt': case 'post_excerpt': $val = get_the_excerpt($post_id); break;
+            case 'content': case 'post_content': $val = apply_filters('the_content', $post->post_content); break;
+            case 'permalink': case 'url': $val = get_permalink($post_id); break;
+            case 'address': case 'indirizzo': $val = isset($fields['address']) ? $fields['address'] : ''; break;
+            case 'website': case 'sito': $val = isset($fields['sito']) ? $fields['sito'] : ''; break;
+            case 'email': $val = isset($fields['email']) ? $fields['email'] : ''; break;
+            case 'phone': case 'telefono': $val = isset($fields['phone']) ? $fields['phone'] : ''; break;
+            case 'facebook': $val = isset($fields['facebook']) ? $fields['facebook'] : ''; break;
+            case 'instagram': $val = isset($fields['instagram']) ? $fields['instagram'] : ''; break;
+            case 'categories': case 'cats':
+                $terms = wp_get_post_terms($post_id, self::TAXONOMY, ['fields' => 'names']);
+                if (!is_wp_error($terms) && !empty($terms)) { $val = implode($a['sep'], $terms); }
+                break;
+            default:
+                // Allow direct meta access via am_* keys, e.g., key="am_address"
+                if ($key && strpos($key, 'am_') === 0) {
+                    $meta = get_post_meta($post_id, $key, true);
+                    $val = is_string($meta) ? $meta : '';
+                }
+                break;
+        }
+        $val = is_string($val) ? trim($val) : '';
+        // New requirement: do not render the field if the string is empty, regardless of `empty` attribute
+        if ($val === '') { return ''; }
+
+        $out = '';
+        $format = strtolower($a['format']);
+
+        // First: if this is a contact/social field and an icon is configured, always render the icon link
+        if (in_array($key, ['facebook','instagram','website','sito','email','phone','telefono'])) {
+            $s = $this->get_settings();
+            $conf = [
+                'facebook' => ['url' => isset($s['social_facebook_icon_url']) ? (string)$s['social_facebook_icon_url'] : '', 'size' => isset($s['social_facebook_icon_size']) ? intval($s['social_facebook_icon_size']) : 18, 'href' => esc_url($val), 'target' => '_blank', 'rel' => 'noopener'],
+                'instagram' => ['url' => isset($s['social_instagram_icon_url']) ? (string)$s['social_instagram_icon_url'] : '', 'size' => isset($s['social_instagram_icon_size']) ? intval($s['social_instagram_icon_size']) : 18, 'href' => esc_url($val), 'target' => '_blank', 'rel' => 'noopener'],
+                'website' => ['url' => isset($s['social_website_icon_url']) ? (string)$s['social_website_icon_url'] : '', 'size' => isset($s['social_website_icon_size']) ? intval($s['social_website_icon_size']) : 18, 'href' => esc_url($val), 'target' => '_blank', 'rel' => 'noopener'],
+                'sito'    => ['url' => isset($s['social_website_icon_url']) ? (string)$s['social_website_icon_url'] : '', 'size' => isset($s['social_website_icon_size']) ? intval($s['social_website_icon_size']) : 18, 'href' => esc_url($val), 'target' => '_blank', 'rel' => 'noopener'],
+                'email'   => ['url' => isset($s['social_email_icon_url']) ? (string)$s['social_email_icon_url'] : '', 'size' => isset($s['social_email_icon_size']) ? intval($s['social_email_icon_size']) : 18, 'href' => 'mailto:' . esc_attr($val), 'target' => '_self', 'rel' => ''],
+                'phone'   => ['url' => isset($s['social_phone_icon_url']) ? (string)$s['social_phone_icon_url'] : '', 'size' => isset($s['social_phone_icon_size']) ? intval($s['social_phone_icon_size']) : 18, 'href' => 'tel:' . esc_attr(preg_replace('/\s+/', '', $val)), 'target' => '_self', 'rel' => ''],
+                'telefono'=> ['url' => isset($s['social_phone_icon_url']) ? (string)$s['social_phone_icon_url'] : '', 'size' => isset($s['social_phone_icon_size']) ? intval($s['social_phone_icon_size']) : 18, 'href' => 'tel:' . esc_attr(preg_replace('/\s+/', '', $val)), 'target' => '_self', 'rel' => ''],
+            ];
+            $k = isset($conf[$key]) ? $key : (in_array($key, ['sito']) ? 'sito' : $key);
+            if (isset($conf[$k]) && $conf[$k]['url'] !== '') {
+                $icon_size = $conf[$k]['size'];
+                if ($icon_size < 10) { $icon_size = 10; }
+                if ($icon_size > 96) { $icon_size = 96; }
+                $style = 'width:' . $icon_size . 'px;height:' . $icon_size . 'px;object-fit:contain;vertical-align:middle;';
+                $alt = in_array($key, ['website','sito']) ? 'Website' : ucfirst($key);
+                $icon_html = '<img src="' . esc_url($conf[$k]['url']) . '" alt="' . esc_attr($alt) . '" style="' . esc_attr($style) . '" />';
+                $target = $conf[$k]['target']; $rel = $conf[$k]['rel']; $href = $conf[$k]['href'];
+                $rel_attr = $rel !== '' ? ' rel="' . esc_attr($rel) . '"' : '';
+                $out = '<a href="' . $href . '" target="' . esc_attr($target) . '"' . $rel_attr . ' aria-label="' . esc_attr($alt) . '">' . $icon_html . '</a>';
+            }
+        }
+
+        if ($out === '') {
+            if (in_array($key, ['permalink','url']) && ($format === 'plain' || $format === 'link')) {
+                $url = esc_url($val);
+                $label = esc_html(get_the_title($post_id));
+                $out = '<a href="' . $url . '">' . $label . '</a>';
+            } elseif (in_array($key, ['website','sito']) && ($format === 'link' || $format === 'plain')){
+                $url = esc_url($val);
+                $label = esc_html($val);
+                if ($format === 'link') { $out = '<a href="' . $url . '" target="_blank" rel="noopener">' . $label . '</a>'; }
+                else { $out = $label; }
+            } elseif ($key === 'email') {
+                if ($format === 'mailto' || $format === 'link') { $out = '<a href="mailto:' . esc_attr($val) . '">' . esc_html($val) . '</a>'; }
+                else { $out = esc_html($val); }
+            } elseif (in_array($key, ['phone','telefono'])) {
+                if ($format === 'tel' || $format === 'link') { $out = '<a href="tel:' . esc_attr(preg_replace('/\s+/', '', $val)) . '">' . esc_html($val) . '</a>'; }
+                else { $out = esc_html($val); }
+            } elseif ($key === 'categories' || $key === 'cats') {
+                $out = esc_html($val);
+            } elseif ($key === 'content' || $key === 'post_content') {
+                $out = $val; // allow HTML
+            } else {
+                $out = esc_html($val);
+            }
+        }
+
+        // TranslatePress support for before/after; also allow CSS classes for before/after wrappers
+        $before_txt = isset($a['before']) ? (string)$a['before'] : '';
+        $after_txt  = isset($a['after']) ? (string)$a['after'] : '';
+        if ($before_txt !== '') { $before_txt = $this->trp_translate($before_txt, 'shortcode:attivita_field|part:before'); }
+        if ($after_txt !== '')  { $after_txt  = $this->trp_translate($after_txt,  'shortcode:attivita_field|part:after'); }
+        $before_html = '';
+        $after_html  = '';
+        if ($before_txt !== '') {
+            $cls = trim((string)$a['before_class']);
+            $before_html = $cls !== '' ? ('<span class="' . esc_attr($cls) . '">' . esc_html($before_txt) . '</span>') : esc_html($before_txt);
+        }
+        if ($after_txt !== '') {
+            $cls = trim((string)$a['after_class']);
+            $after_html = $cls !== '' ? ('<span class="' . esc_attr($cls) . '">' . esc_html($after_txt) . '</span>') : esc_html($after_txt);
+        }
+
+        // If no before text was provided (or failed to parse) but a before_class is set,
+        // apply that class to the main output as a graceful fallback.
+        if ($before_html === '' && !empty($a['before_class'])) {
+            $cls = trim((string)$a['before_class']);
+            if ($cls !== '') {
+                $out = '<span class="' . esc_attr($cls) . '">' . $out . '</span>';
+            }
+        }
+        return $before_html . $out . $after_html;
+    }
+
+    // Alias helpers
+    public function shortcode_attivita_address($atts){ $atts['key'] = 'address'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_website($atts){ $atts['key'] = 'website'; if(!isset($atts['format'])) $atts['format']='link'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_email($atts){ $atts['key'] = 'email'; if(!isset($atts['format'])) $atts['format']='mailto'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_phone($atts){ $atts['key'] = 'phone'; if(!isset($atts['format'])) $atts['format']='tel'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_categories_field($atts){ $atts['key'] = 'categories'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_permalink($atts){ $atts['key'] = 'permalink'; if(!isset($atts['format'])) $atts['format']='link'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_title($atts){ $atts['key'] = 'title'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_excerpt($atts){ $atts['key'] = 'excerpt'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_instagram($atts){ $atts['key'] = 'instagram'; if(!isset($atts['format'])) $atts['format']='link'; return $this->shortcode_attivita_field($atts); }
+    public function shortcode_attivita_facebook($atts){ $atts['key'] = 'facebook'; if(!isset($atts['format'])) $atts['format']='link'; return $this->shortcode_attivita_field($atts); }
+
+    // Touch-friendly gallery shortcode: [attivita_gallery id="" size="large" class=""]
+    public function shortcode_attivita_gallery($atts){
+        $a = shortcode_atts([
+            'id' => '',
+            'size' => '',
+            'class' => '',
+            'duration' => '5000',
+        ], $atts, 'attivita_gallery');
+        $post_id = $a['id'] !== '' ? intval($a['id']) : get_the_ID();
+        if(!$post_id){ return ''; }
+        $fields = $this->get_fields($post_id);
+        $ids = array_filter(array_map('intval', explode(',', (string)$fields['gallery'])));
+        if(empty($ids)){ return ''; }
+        $s = $this->get_settings();
+        $size = $a['size'] !== '' ? sanitize_key($a['size']) : (isset($s['gallery_image_size']) ? $s['gallery_image_size'] : 'large');
+        $duration = max(1000, intval($a['duration']));
+        $imgs = [];
+        foreach($ids as $id){
+            $src = wp_get_attachment_image_src($id, $size);
+            if($src){ $imgs[] = [ 'url' => $src[0], 'w' => $src[1], 'h' => $src[2] ]; }
+        }
+        if(empty($imgs)){ return ''; }
+        static $once = false;
+        $html = '';
+        if(!$once){
+            $once = true;
+            $html .= '<style>'
+                . '.am-touch-gallery{position:relative}'
+                . '.am-touch-gallery .am-track{display:flex;overflow-x:hidden;scroll-snap-type:x mandatory;gap:8px;padding-bottom:6px;scroll-behavior:smooth}'
+                . '.am-touch-gallery .am-slide{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always}'
+                . '.am-touch-gallery img{width:100%;height:auto;display:block;border-radius:4px;user-select:auto;pointer-events:auto}'
+                . '.am-touch-gallery .am-nav{position:absolute;top:50%;left:0;right:0;display:flex;justify-content:space-between;transform:translateY(-50%);pointer-events:none}'
+                . '.am-touch-gallery .am-btn{pointer-events:auto;background:rgba(0,0,0,.5);color:#fff;border:0;width:36px;height:36px;border-radius:18px;display:flex;align-items:center;justify-content:center;cursor:pointer}'
+                . '@media (min-width: 720px){ .am-touch-gallery .am-slide{flex:0 0 70%} }'
+                . '</style>';
+            $html .= '<script>'
+                . '(function(){function next(c){var t=c.querySelector(".am-track");if(!t)return;var w=t.clientWidth;var end=(t.scrollLeft + w) >= (t.scrollWidth - 2); if(end){t.scrollTo({left:0,behavior:"smooth"});} else {t.scrollBy({left:w,behavior:"smooth"});}}'
+                . 'document.addEventListener("click",function(e){var b=e.target.closest(".am-btn"); if(!b) return; var g=b.closest(".am-touch-gallery"); if(!g) return; e.preventDefault(); var dir=b.classList.contains("next")?1:-1; var t=g.querySelector(".am-track"); if(!t)return; var w=t.clientWidth; if(dir>0){ var end=(t.scrollLeft + w) >= (t.scrollWidth - 2); if(end){t.scrollTo({left:0,behavior:"smooth"});} else {t.scrollBy({left:w,behavior:"smooth"});} } else { var atStart=t.scrollLeft<=2; if(atStart){t.scrollTo({left:t.scrollWidth,behavior:"smooth"});} else {t.scrollBy({left:-w,behavior:"smooth"});} } });'
+                . 'function autoplay(){ document.querySelectorAll(".am-touch-gallery[data-duration]").forEach(function(g){ var dur=parseInt(g.getAttribute("data-duration"),10)||5000; if(g._amTimer) return; g._amTimer=setInterval(function(){ next(g); }, dur); }); }'
+                . 'document.addEventListener("DOMContentLoaded", autoplay);})();'
+                . '</script>';
+        }
+        $cls = 'am-touch-gallery' . ($a['class']? (' '.sanitize_html_class($a['class'])) : '');
+        $html .= '<div class="'.$cls.'" data-duration="'.$duration.'">';
+        $html .= '<div class="am-track">';
+        foreach($imgs as $im){
+            $html .= '<div class="am-slide"><img src="'.esc_url($im['url']).'" alt="" loading="lazy"/></div>';
+        }
+        $html .= '</div>';
+        $html .= '<div class="am-nav"><button class="am-btn prev" aria-label="Precedente">‹</button><button class="am-btn next" aria-label="Successiva">›</button></div>';
+        $html .= '</div>';
+        return $html;
+    }
+
+    // Weekly hours shortcode: [attivita_orari id="" class="" show_labels="1"]
+    public function shortcode_attivita_orari($atts){
+        $a = shortcode_atts([
+            'id' => '',
+            'class' => '',
+            'show_labels' => '1',
+        ], $atts, 'attivita_orari');
+        $post_id = $a['id'] !== '' ? intval($a['id']) : get_the_ID();
+        if(!$post_id){ return ''; }
+        $fields = $this->get_fields($post_id);
+        $hours = isset($fields['hours']) && is_array($fields['hours']) ? $fields['hours'] : [];
+        $days = [
+            'mon' => __('Lunedì', 'attivita-mappa'),
+            'tue' => __('Martedì', 'attivita-mappa'),
+            'wed' => __('Mercoledì', 'attivita-mappa'),
+            'thu' => __('Giovedì', 'attivita-mappa'),
+            'fri' => __('Venerdì', 'attivita-mappa'),
+            'sat' => __('Sabato', 'attivita-mappa'),
+            'sun' => __('Domenica', 'attivita-mappa'),
+        ];
+        $lbl_morning = $this->trp_translate(__('Mattina', 'attivita-mappa'), 'hours:morning');
+        $lbl_afternoon = $this->trp_translate(__('Pomeriggio', 'attivita-mappa'), 'hours:afternoon');
+        $lbl_cont = $this->trp_translate(__('Orario continuato', 'attivita-mappa'), 'hours:continuato');
+        $lbl_closed = $this->trp_translate(__('Chiuso', 'attivita-mappa'), 'hours:chiuso');
+        $lbl_na = $this->trp_translate(__('- Orario non disponibile', 'attivita-mappa'), 'hours:nd');
+        $html = '<div class="am-orari'.($a['class']?(' '.esc_attr($a['class'])):'').'">';
+        $html .= '<ul class="am-orari-list">';
+        foreach($days as $k=>$dlabel){
+            $row = isset($hours[$k]) ? $hours[$k] : [];
+            // Backward compatibility
+            if(empty($row['morning_open']) && !empty($row['morning_from'])){ $row['morning_open'] = $row['morning_from']; }
+            if(empty($row['morning_close']) && (!empty($row['morning_to']) || !empty($row['morning_from']))){ $row['morning_close'] = isset($row['morning_to']) ? $row['morning_to'] : '13:00'; }
+            if(empty($row['afternoon_open']) && (!empty($row['afternoon_from']) || !empty($row['afternoon_to']))){ $row['afternoon_open'] = isset($row['afternoon_from']) ? $row['afternoon_from'] : '13:00'; }
+            if(empty($row['afternoon_close']) && !empty($row['afternoon_to'])){ $row['afternoon_close'] = $row['afternoon_to']; }
+            $mo = isset($row['morning_open']) ? $row['morning_open'] : '';
+            $mc = isset($row['morning_close']) ? $row['morning_close'] : '';
+            $ao = isset($row['afternoon_open']) ? $row['afternoon_open'] : '';
+            $ac = isset($row['afternoon_close']) ? $row['afternoon_close'] : '';
+            $cont = !empty($row['continuato']);
+            $closed = !empty($row['chiuso']);
+            $html .= '<li class="am-orari-item am-orari-'.esc_attr($k).'">';
+            $html .= '<span class="am-orari-day">'.esc_html($this->trp_translate($dlabel, 'hours:day:'.$k)).'</span> ';
+            if($closed){
+                $html .= '<span class="am-orari-closed">'.esc_html($lbl_closed).'</span>';
+            } elseif($cont){
+                if($mo!=='' && $ac!==''){
+                    $html .= '<span class="am-orari-continuato">'.esc_html($lbl_cont).': '.esc_html($mo).'–'.esc_html($ac).'</span>';
+                } else {
+                    $html .= '<span class="am-orari-na">'.esc_html($lbl_na).'</span>';
+                }
+            } else {
+                $segments = [];
+                if($mo!=='' && $mc!==''){
+                    $segments[] = '<span class="am-orari-morning">'.esc_html($lbl_morning).': '.esc_html($mo).'–'.esc_html($mc).'</span>';
+                }
+                if($ao!=='' && $ac!==''){
+                    $segments[] = '<span class="am-orari-afternoon">'.esc_html($lbl_afternoon).': '.esc_html($ao).'–'.esc_html($ac).'</span>';
+                }
+                if(!empty($segments)){
+                    $html .= implode(' ', $segments);
+                } else {
+                    $html .= '<span class="am-orari-na">'.esc_html($lbl_na).'</span>';
+                }
+            }
+            $html .= '</li>';
+        }
+        $html .= '</ul></div>';
+        return $html;
+    }
+
+    // Directions link shortcode: [attivita_directions id="" label="Indicazioni" class="" target="_blank"]
+    public function shortcode_attivita_directions($atts){
+        $a = shortcode_atts([
+            'id' => '',
+            'label' => __('Indicazioni', 'attivita-mappa'),
+            'class' => 'am-btn',
+            'target' => '_blank',
+        ], $atts, 'attivita_directions');
+        $post_id = 0;
+        if ($a['id'] !== '') { $post_id = intval($a['id']); }
+        if (!$post_id) { $post_id = get_the_ID(); }
+        if (!$post_id) { return ''; }
+        $fields = $this->get_fields($post_id);
+        $lat = isset($fields['lat']) ? trim((string)$fields['lat']) : '';
+        $lng = isset($fields['lng']) ? trim((string)$fields['lng']) : '';
+        if ($lat === '' || $lng === '') { return ''; }
+        $dest = rawurlencode($lat . ',' . $lng);
+        $url = 'https://www.google.com/maps/dir/?api=1&destination=' . $dest;
+        $label = $this->trp_translate($a['label'], 'shortcode:attivita_directions|label');
+        $target = in_array($a['target'], ['_self','_blank']) ? $a['target'] : '_blank';
+        return '<a class="'.esc_attr($a['class']).'" href="'.esc_url($url).'" target="'.esc_attr($target).'" rel="noopener">'.esc_html($label).'</a>';
+    }
+
+    // Button shortcode: [attivita_scheda_completa id="" label="Scheda completa" class="am-btn am-btn-more" target="_self"]
+    public function shortcode_attivita_scheda_completa($atts){
+        $a = shortcode_atts([
+            'id' => '',
+            'label' => __('Scheda completa', 'attivita-mappa'),
+            'class' => 'am-btn am-btn-more',
+            'target' => '_self',
+        ], $atts, 'attivita_scheda_completa');
+        $post_id = 0;
+        if ($a['id'] !== '') { $post_id = intval($a['id']); }
+        if (!$post_id) { $post_id = get_the_ID(); }
+        if (!$post_id) { return ''; }
+        $url = get_permalink($post_id);
+        if (!$url) { return ''; }
+        $label = $this->trp_translate($a['label'], 'shortcode:attivita_scheda_completa|label');
+        $target = in_array($a['target'], ['_self','_blank']) ? $a['target'] : '_self';
+        $rel = ($target === '_blank') ? ' rel="noopener"' : '';
+        return '<a class="'.esc_attr($a['class']).'" href="'.esc_url($url).'" target="'.esc_attr($target).'"'.$rel.'>'.esc_html($label).'</a>';
     }
 
     public function shortcode_attivita_mappa($atts) {
@@ -889,6 +1747,7 @@ class AM_Attivita_Mappa_Plugin {
                 }, $categories),
                 'gallery' => $gallery_urls,
                 'icon_url' => esc_url($icon_url),
+                'hours' => is_array($fields['hours']) ? $fields['hours'] : [],
                 // Global popup style
                 'popup_google_font_url' => esc_url($s['popup_google_font_url']),
                 'popup_bg_color' => sanitize_text_field($s['popup_bg_color']),
@@ -920,11 +1779,14 @@ class AM_Attivita_Mappa_Plugin {
                 'zoom' => 13,
                 'bounds' => $bounds,
                 'modal' => [
-                    'header_image_url' => esc_url($s['mobile_modal_header_image_url']),
-                    'header_image_link' => esc_url($s['mobile_modal_header_image_link']),
                     'header_height' => (function($val){ $v = intval($val); if($v < 50) $v = 50; if($v > 100) $v = 100; return $v; })($s['mobile_modal_header_height']),
                     'header_vh' => (function($val){ $v = intval($val); if($v < 20) $v = 20; if($v > 50) $v = 50; return $v; })($s['mobile_modal_header_vh']),
                     'show_more_mobile' => !empty($s['mobile_modal_show_more']) ? true : false,
+                    'width' => (int)$s['mobile_modal_width'],
+                    'height' => (int)$s['mobile_modal_height'],
+                    'show_directions' => !empty($s['mobile_modal_show_directions']) ? true : false,
+                    'directions_label' => $this->trp_translate($s['mobile_modal_directions_label'], 'modal:directions_label'),
+                    'directions_icon' => $s['mobile_modal_directions_icon'],
                 ],
                 'cluster' => [
                     'enabled' => !empty($s['cluster_enabled']) ? true : false,
@@ -936,6 +1798,13 @@ class AM_Attivita_Mappa_Plugin {
                         'zoomToBoundsOnClick' => !empty($s['cluster_zoom_to_bounds']) ? true : false,
                     ],
                 ],
+                'desktop_popup_template' => [
+                    'id' => (int) ($s['desktop_popup_template_id'] ? $s['desktop_popup_template_id'] : 0),
+                    'endpoint' => esc_url_raw( rest_url('attivita-mappa/v1/popup-template') ),
+                ],
+                'hours' => [
+                    'undefined_as_open' => !empty($s['hours_undefined_as_open']) ? true : false,
+                ],
             ],
             'i18n' => [
                 'no_results' => __('Nessuna attività trovata', 'attivita-mappa'),
@@ -946,6 +1815,7 @@ class AM_Attivita_Mappa_Plugin {
                 'call' => __('Chiama', 'attivita-mappa'),
                 'more' => __('Scopri di più', 'attivita-mappa'),
                 'directions' => __('Indicazioni', 'attivita-mappa'),
+                'open_now_only' => __('Mostra solo attività aperte ora', 'attivita-mappa'),
             ],
         ];
         wp_localize_script('am-map-js', 'AM_MAP_DATA', $data);
@@ -974,7 +1844,8 @@ class AM_Attivita_Mappa_Plugin {
             'hide_empty' => true,
         ]);
         $cat_options_html = '';
-        $cat_options_html .= '<option value="">'.esc_html__('Tutte le categorie','attivita-mappa').'</option>';
+        $all_label_search = $this->trp_translate($s['cat_dd_all_label'], 'search:categories_all_label');
+        $cat_options_html .= '<option value="">'.esc_html($all_label_search).'</option>';
         if (!is_wp_error($terms)){
             foreach($terms as $t){
                 $cat_options_html .= '<option value="'.esc_attr($t->slug).'">'.esc_html($t->name).'</option>';
@@ -982,12 +1853,42 @@ class AM_Attivita_Mappa_Plugin {
         }
 
         ob_start();
-        echo '<div class="am-map-layout" style="--am-footer-h: '.esc_attr($footer_h).';">';
+        // Sticky header output (Elementor template)
+        if(!empty($s['enable_header']) && !empty($s['header_template_id'])){
+            // Ensure the CSS var is available to the header itself; otherwise CSS defaults to 15vh.
+            $header_vh_tmp = isset($s['header_vh']) ? intval($s['header_vh']) : 15;
+            if($header_vh_tmp < 0) $header_vh_tmp = 0; if($header_vh_tmp > 50) $header_vh_tmp = 50;
+            echo '<div class="am-sticky-header" style="--am-header-vh: '.esc_attr($header_vh_tmp).'vh;"><div class="am-sticky-header-inner">';
+            echo do_shortcode('[elementor-template id="'.intval($s['header_template_id']).'"]');
+            echo '</div></div>';
+        }
+        $mobile_map_vh = isset($s['mobile_map_vh']) ? intval($s['mobile_map_vh']) : 60;
+        if($mobile_map_vh < 40) $mobile_map_vh = 40; if($mobile_map_vh > 100) $mobile_map_vh = 100;
+        $mobile_search_vh = isset($s['mobile_search_vh']) ? intval($s['mobile_search_vh']) : 40;
+        if($mobile_search_vh < 10) $mobile_search_vh = 10; if($mobile_search_vh > 60) $mobile_search_vh = 60;
+        $header_vh = !empty($s['enable_header']) ? (isset($s['header_vh']) ? intval($s['header_vh']) : 15) : 0;
+        if($header_vh < 0) $header_vh = 0; if($header_vh > 50) $header_vh = 50;
+        // Map padding variables
+        $pad_top = isset($s['map_pad_top']) ? max(0, intval($s['map_pad_top'])) : 0;
+        $pad_right = isset($s['map_pad_right']) ? max(0, intval($s['map_pad_right'])) : 0;
+        $pad_bottom = isset($s['map_pad_bottom']) ? max(0, intval($s['map_pad_bottom'])) : 0;
+        $pad_left = isset($s['map_pad_left']) ? max(0, intval($s['map_pad_left'])) : 0;
+        $mpad_top = isset($s['map_pad_m_top']) ? max(0, intval($s['map_pad_m_top'])) : 0;
+        $mpad_right = isset($s['map_pad_m_right']) ? max(0, intval($s['map_pad_m_right'])) : 0;
+        $mpad_bottom = isset($s['map_pad_m_bottom']) ? max(0, intval($s['map_pad_m_bottom'])) : 0;
+        $mpad_left = isset($s['map_pad_m_left']) ? max(0, intval($s['map_pad_m_left'])) : 0;
+
+        echo '<div class="am-map-layout" style="--am-footer-h: '.esc_attr($footer_h).'; --am-mobile-map-vh: '.esc_attr($mobile_map_vh).'vh; --am-mobile-search-vh: '.esc_attr($mobile_search_vh).'vh; --am-header-vh: '.esc_attr($header_vh).'vh;'
+           .' --am-map-pad-top: '.esc_attr($pad_top).'px; --am-map-pad-right: '.esc_attr($pad_right).'px; --am-map-pad-bottom: '.esc_attr($pad_bottom).'px; --am-map-pad-left: '.esc_attr($pad_left).'px;'
+           .' --am-map-pad-m-top: '.esc_attr($mpad_top).'px; --am-map-pad-m-right: '.esc_attr($mpad_right).'px; --am-map-pad-m-bottom: '.esc_attr($mpad_bottom).'px; --am-map-pad-m-left: '.esc_attr($mpad_left).'px;">';
         echo '  <div class="am-map-col">';
         echo '    <div id="' . esc_attr($map_id) . '" class="am-map"></div>';
         echo '  </div>';
         echo '  <aside class="am-side"><div class="am-side-inner">';
-        echo '    <div class="am-search-form-wrap">';
+        $compact_scale = isset($s['mobile_search_compact_scale']) ? intval($s['mobile_search_compact_scale']) : 100;
+        if($compact_scale < 60) $compact_scale = 60; if($compact_scale > 100) $compact_scale = 100;
+        $compact_scale_float = $compact_scale / 100.0;
+        echo '    <div class="am-search-form-wrap" style="--am-mobile-scale: '.esc_attr($compact_scale_float).';">';
         $form_id = 'am-search-form-' . $map_id;
         $input_id = 'am-search-input-' . $map_id;
         $cat_id = 'am-search-cat-' . $map_id;
@@ -1002,6 +1903,7 @@ class AM_Attivita_Mappa_Plugin {
         echo '      <div class="am-search-feedback" aria-live="polite"></div>';
         echo '      <div class="am-search-results" aria-live="polite"></div>';
         echo '    </div>';
+        echo '    <div class="am-open-now-filter"><label><input type="checkbox" class="am-open-now-checkbox" data-map-id="'.esc_attr($map_id).'"/> '.esc_html($this->trp_translate(__('Mostra solo attività aperte ora','attivita-mappa'), 'map:open_now_only')).'</label></div>';
         echo '    <div class="am-visible-list" data-map-id="'.esc_attr($map_id).'"></div>';
         echo '  </div></aside>';
         echo '</div>';
@@ -1013,15 +1915,20 @@ class AM_Attivita_Mappa_Plugin {
         $modal_header_h = isset($s['mobile_modal_header_height']) ? intval($s['mobile_modal_header_height']) : 100;
         if($modal_header_h < 50) $modal_header_h = 50; if($modal_header_h > 100) $modal_header_h = 100;
         $header_style_val = ($modal_header_vh > 0) ? ($modal_header_vh.'vh') : ($modal_header_h.'px');
-        echo '<div class="am-mobile-modal" id="am-mobile-modal-'.esc_attr($map_id).'" aria-hidden="true" role="dialog" style="--am-modal-header-h: '.esc_attr($header_style_val).'">';
+        $modal_w = isset($s['mobile_modal_width']) ? intval($s['mobile_modal_width']) : 360;
+        if($modal_w < 240) $modal_w = 240; if($modal_w > 800) $modal_w = 800;
+        $modal_h = isset($s['mobile_modal_height']) ? intval($s['mobile_modal_height']) : 520;
+        if($modal_h < 240) $modal_h = 240; if($modal_h > 1000) $modal_h = 1000;
+        echo '<div class="am-mobile-modal" id="am-mobile-modal-'.esc_attr($map_id).'" aria-hidden="true" role="dialog" style="--am-modal-header-h: '.esc_attr($header_style_val).'; --am-modal-w: '.esc_attr($modal_w).'px; --am-modal-h: '.esc_attr($modal_h).'px">';
         echo '  <div class="am-mobile-modal__overlay" data-am-modal-close></div>';
         echo '  <div class="am-mobile-modal__content" role="document" aria-modal="true" tabindex="-1">';
         echo '    <button type="button" class="am-mobile-modal__close" aria-label="Chiudi" data-am-modal-close>&times;</button>';
-        echo '    <div class="am-mobile-modal__header">';
-        echo '      <a class="am-mobile-modal__header-link" href="'.esc_url($s['mobile_modal_header_image_link']).'" target="_blank" rel="noopener">';
-        echo '        <img class="am-mobile-modal__header-image" src="'.esc_url($s['mobile_modal_header_image_url']).'" alt="" />';
-        echo '      </a>';
-        echo '    </div>';
+        // Directions button placeholder (set href via JS on open)
+        if(!empty($s['mobile_modal_show_directions'])){
+          $dir_label = $this->trp_translate($s['mobile_modal_directions_label'], 'modal:directions_label');
+          $icon_html = $s['mobile_modal_directions_icon'];
+          echo '    <a class="am-mobile-modal__directions" id="am-mobile-modal-dir-'.esc_attr($map_id).'" href="#" target="_blank" rel="noopener" aria-label="'.esc_attr($dir_label).'" style="display:none">'. $icon_html .' <span class="am-mobile-modal__directions-label">'.esc_html($dir_label).'</span></a>';
+        }
         echo '    <div class="am-mobile-modal__body"><!-- dynamic content injected by JS --></div>';
         echo '  </div>';
         echo '</div>';
@@ -1058,7 +1965,8 @@ class AM_Attivita_Mappa_Plugin {
         $style = $atts['width'] ? ' style="width:'.esc_attr($atts['width']).'"' : '';
         $html = '<select name="'.esc_attr($atts['name']).'" id="'.esc_attr($atts['id']).'" class="'.esc_attr($atts['class']).'"'.$style.'>';
         if($atts['show_all'] === '1'){
-            $html .= '<option value="">'.esc_html($atts['all_label']).'</option>';
+            $all_label_tr = $this->trp_translate($atts['all_label'], 'shortcode:categories_all_label');
+            $html .= '<option value="">'.esc_html($all_label_tr).'</option>';
         }
         if(!is_wp_error($terms)){
             foreach($terms as $t){

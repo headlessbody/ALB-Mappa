@@ -3,7 +3,7 @@ Attività Mappa (Leaflet + CPT)
 
 Questo plugin WordPress fornisce:
 - Un Custom Post Type "Attività" con tassonomia gerarchica (categorie e sotto-categorie).
-- Campi personalizzati: sito, email, telefono, latitudine, longitudine, galleria (ID media), link social (Facebook, Instagram, X), immagine in evidenza e descrizione (editor classico di WP).
+- Campi personalizzati: sito, email, telefono, latitudine, longitudine, galleria (selezione immagini tramite Media Library), link social (Facebook, Instagram, X), immagine in evidenza e descrizione (editor classico di WP).
 - Shortcode [attivita_mappa] che mostra una mappa OpenStreetMap via Leaflet con clustering dei marker e geolocalizzazione.
 - Shortcode [attivita_ricerca] per un modulo di ricerca (da mettere nell’header) che cerca esclusivamente nelle Attività e nelle loro categorie.
 - Compatibile con TranslatePress (tutte le stringhe sono internazionalizzate tramite il text domain "attivita-mappa").
@@ -51,21 +51,47 @@ Traduzioni
 ----------
 - Il plugin carica il text domain `attivita-mappa` dalla cartella `/languages`. È compatibile con TranslatePress che leggerà le stringhe front-end.
 
+Header sticky (Elementor)
+-------------------------
+- Dalla pagina Impostazioni (Attività → Impostazioni) puoi abilitare un Header sticky personalizzato inserendo l'ID di un Template Elementor.
+- Puoi scegliere l'altezza dell'header su mobile in vh. La pagina mappa aggiungerà automaticamente un padding-top pari a tale valore per evitare sovrapposizioni.
+- L'header viene reso fisso in alto su mobile e resta indipendente dal layout del tema.
+
+Mobile (footer ricerca e altezze vh)
+------------------------------------
+- Su dispositivi mobili, il campo di ricerca delle attività e la selezione categorie sono fissati in basso come footer.
+- Dalla pagina Impostazioni (Attività → Impostazioni) puoi scegliere l'altezza della mappa (vh) e l'altezza del footer dei campi di ricerca (vh).
+- Puoi anche regolare la compattezza dei campi ricerca su mobile (percentuale): riduce dimensioni e spazi per occupare meno spazio verticale nel footer.
+- Accanto al campo di ricerca è presente un pulsante Reset, traducibile con TranslatePress, con simbolo di reset.
+
+Link contatti/social con icone
+------------------------------
+- Dalla pagina Impostazioni puoi scegliere un'immagine icona (URL media) e la dimensione per: Website, Email, Telefono, Facebook, Instagram.
+- Gli shortcode seguenti produrranno un'icona cliccabile con il link appropriato (se è stata configurata un'icona); in mancanza, verrà mostrato un link testuale:
+  - [attivita_website] → apre il sito in una nuova scheda.
+  - [attivita_email] → apre il client email (mailto:).
+  - [attivita_phone] → avvia la chiamata (tel:).
+  - [attivita_instagram], [attivita_facebook] → aprono il profilo in nuova scheda.
+- Funzionano anche nella forma generica: [attivita_field key="website|email|phone|instagram|facebook"].
+
+Galleria: caricamento e shortcode
+---------------------------------
+- Nella schermata di modifica/creazione di una Attività, usa il pulsante "Seleziona immagini" nel box Dati Attività per caricare/selezionare immagini dalla Media Library. Gli ID verranno salvati automaticamente nel campo galleria.
+- Shortcode: [attivita_gallery] mostra la galleria dell'Attività corrente come slider touch-friendly (swipe). Opzioni:
+  - id: ID del post (opzionale; se omesso usa il post corrente)
+  - size: misura immagine WP (default: "large")
+  - class: classe CSS aggiuntiva per lo slider
+- Esempi: [attivita_gallery], [attivita_gallery size="medium"], [attivita_gallery id="123" class="mio-slider"].
+
 Note
 ----
 - Le librerie Leaflet e MarkerCluster vengono caricate tramite CDN.
 - Le attività senza latitudine/longitudine non vengono incluse nella mappa.
 - Per la galleria, inserire gli ID media separati da virgola (es. "12,45,83").
 
-Backend: selezione posizione (Google o Mappa)
---------------------------------------------
+Backend: selezione posizione (solo OSM)
+----------------------------------------
 - Nella schermata di modifica/creazione di una "Attività" trovi un campo di ricerca indirizzo, un pulsante "Usa la mia posizione" e una mappa.
-- Puoi impostare la posizione in tre modi: digitando un indirizzo (Google Places Autocomplete se configurato, altrimenti ricerca OSM), cliccando sulla mappa o trascinando il marker, usando la tua geolocalizzazione.
+- Puoi impostare la posizione in tre modi: digitando un indirizzo (ricerca OpenStreetMap Nominatim), cliccando sulla mappa o trascinando il marker, usando la tua geolocalizzazione.
 - I campi Latitudine e Longitudine vengono aggiornati automaticamente e sono quelli salvati nel database.
-- Per attivare i suggerimenti Google, aggiungi nel tuo tema o in un plugin custom:
-
-  add_filter('am_google_maps_api_key', function(){
-      return 'LA_TUA_API_KEY_DI_GOOGLE_MAPS';
-  });
-
-- Se non configuri la chiave Google, la ricerca utilizzerà OpenStreetMap Nominatim (gratuita).
+- Non è richiesta alcuna chiave API: non viene utilizzato Google Places né alcun sistema di scraping.

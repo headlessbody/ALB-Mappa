@@ -1,3 +1,7 @@
 .am-admin-loc{display:flex;gap:8px;align-items:center}
 #am_address{max-width:100%}
 #am_admin_map{margin-top:6px}
+.am-gallery-preview{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:8px}
+.am-gallery-preview .am-thumb{position:relative;border:1px solid #ccd0d4;border-radius:2px;background:#fff;padding:2px}
+.am-gallery-preview img{width:100%;height:70px;object-fit:cover;display:block}
+.am-gallery-preview .am-remove{position:absolute;top:2px;right:2px;background:#dc3232;color:#fff;border:0;border-radius:2px;line-height:1;padding:2px 5px;font-size:11px;cursor:pointer}

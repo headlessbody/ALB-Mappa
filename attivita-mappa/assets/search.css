@@ -16,6 +16,12 @@
 /* Mobile full-width panel below fixed header */
 @media (max-width: 767px){
   .am-header-search .am-search-panel{position:fixed;left:0;right:0;top:15vh;margin:0;border-radius:0;border-left:0;border-right:0;padding:12px 12px;z-index:9999}
+  /* Mobile header search form layout (scoped to header only) */
+  .am-header-search .am-header-search-form{display:grid;grid-template-columns:1fr 44px;grid-template-rows:auto auto;grid-gap:8px;align-items:stretch}
+  .am-header-search .am-header-search-form .am-search-input{grid-column:1;grid-row:1}
+  .am-header-search .am-header-search-form .am-search-reset{grid-column:2;grid-row:1;display:inline-flex;align-items:center;justify-content:center;border:1px solid #ddd;background:#fff;border-radius:6px;height:38px}
+  .am-header-search .am-header-search-form .am-search-cat{grid-column:1;grid-row:2}
+  .am-header-search .am-header-search-form .am-search-submit{grid-column:2;grid-row:2;height:38px}
 }
 
 /* Header search trigger for modal */
@@ -131,14 +137,14 @@
 .am-header-search-form .am-search-input {
     flex-grow: 1;
     padding: 10px;
-    border: 1px solid #ddd;
+    border: 1px solid #af4c0f4f;
     border-radius: 4px;
     font-size: 16px;
 }
 
 .am-header-search-form .am-search-cat {
     padding: 10px;
-    border: 1px solid #ddd;
+    border: 1px solid #af4c0f4f;
     border-radius: 4px;
     font-size: 16px;
     min-width: 150px; /* Larghezza minima per la select */
@@ -146,7 +152,7 @@
 
 .am-header-search-form .am-search-submit {
     padding: 10px 15px;
-    background-color: #0073aa; /* Colore di default WP */
+    background-color: #AF4C0F!important; /* Colore di default WP */
     color: #fff;
     border: none;
     border-radius: 4px;
@@ -155,7 +161,7 @@
 }
 
 .am-header-search-form .am-search-submit:hover {
-    background-color: #005177;
+    background-color: #863a0c;
 }
 
 /* Autocomplete suggestions inside modal */
@@ -255,11 +261,21 @@
   width:36px;
   height:36px;
   margin-left:6px;
-  border:1px solid #ddd;
+  border:1px solid #af4c0f;
   border-radius:999px;
-  background:#fff;
+  background:#af4c0f;
   cursor:pointer;
   padding:0;
 }
-.am-header-search-form .am-search-reset:hover{ background:#f7f7f7; }
-.am-header-search-form .am-search-reset .fa{ font-size:16px; line-height:1; }
+.am-header-search-form .am-search-reset:hover{ background:#af4c0f; }
+.am-header-search-form .am-search-reset .fa{ font-size:16px; line-height:1; color: #fff; }
+
+
+/* Mobile footer (map shortcode) buttons row: 60% submit + 40% reset on the same line */
+@media (max-width: 767px){
+  .am-search-form-wrap .am-header-search-form{display:grid;grid-template-columns:60% 40%;grid-template-rows:auto auto calc(38px * var(--am-mobile-scale,1));grid-gap:calc(8px * var(--am-mobile-scale,1));align-items:stretch;width:90%;margin:10px auto 0 auto}
+  .am-search-form-wrap .am-search-input{grid-column:1 / -1;grid-row:1;font-size:calc(16px * var(--am-mobile-scale,1));height:calc(38px * var(--am-mobile-scale,1))}
+  .am-search-form-wrap .am-search-cat{grid-column:1 / -1;grid-row:2;font-size:calc(16px * var(--am-mobile-scale,1));height:calc(38px * var(--am-mobile-scale,1))}
+  .am-search-form-wrap .am-search-submit{grid-column:1;grid-row:3;height:calc(38px * var(--am-mobile-scale,1));font-size:calc(16px * var(--am-mobile-scale,1))}
+  .am-search-form-wrap .am-search-reset{grid-column:2;grid-row:3;display:inline-flex;align-items:center;justify-content:center;border:1px solid #af4c0f;background:#af4c0f;border-radius:6px;height:calc(38px * var(--am-mobile-scale,1));font-size:calc(16px * var(--am-mobile-scale,1))}
+}

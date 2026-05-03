@@ -107,6 +107,55 @@
     return html;
   }
 
+  function getRomeNowMinutes(){
+    try{
+      var fmt = new Intl.DateTimeFormat('it-IT',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Europe/Rome'});
+      var parts = fmt.formatToParts(new Date());
+      var hh = 0, mm = 0;
+      parts.forEach(function(p){ if(p.type==='hour') hh=parseInt(p.value,10)||0; if(p.type==='minute') mm=parseInt(p.value,10)||0; });
+      return hh*60 + mm;
+    }catch(e){
+      var d=new Date(); return d.getHours()*60 + d.getMinutes();
+    }
+  }
+  function timeToMinutes(str){
+    if(!str || typeof str!=='string') return null;
+    var m = str.match(/^(\d{2}):(\d{2})$/);
+    if(!m) return null; var h=parseInt(m[1],10), mi=parseInt(m[2],10); if(isNaN(h)||isNaN(mi)) return null; return h*60+mi;
+  }
+  function undefinedAsOpen(){
+    try{ return !!(AM_MAP_DATA && AM_MAP_DATA.config && AM_MAP_DATA.config.hours && AM_MAP_DATA.config.hours.undefined_as_open); }catch(e){ return false; }
+  }
+  function isOpenNow(item, nowMin){
+    try{
+      var hours = item && item.hours; if(!hours) return undefinedAsOpen();
+      // JS getDay(): 0 Sunday, 1 Monday...
+      var d = new Date(); var fd = new Intl.DateTimeFormat('en-US',{weekday:'short',timeZone:'Europe/Rome'}).format(d).toLowerCase();
+      var map = {mon:'mon',tue:'tue',wed:'wed',thu:'thu',fri:'fri',sat:'sat',sun:'sun'};
+      var key = map[fd] || ['sun','mon','tue','wed','thu','fri','sat'][d.getDay()];
+      var row = hours[key]; if(!row) return undefinedAsOpen();
+      if(row.chiuso) return false;
+      // Backward compatibility to map legacy keys into new ones
+      if(row.morning_open==null && row.morning_from){ row.morning_open = row.morning_from; }
+      if(row.morning_close==null && (row.morning_to || row.morning_from)){ row.morning_close = row.morning_to || '13:00'; }
+      if(row.afternoon_open==null && (row.afternoon_from || row.afternoon_to)){ row.afternoon_open = row.afternoon_from || '13:00'; }
+      if(row.afternoon_close==null && row.afternoon_to){ row.afternoon_close = row.afternoon_to; }
+      var mo = timeToMinutes(row.morning_open);
+      var mc = timeToMinutes(row.morning_close);
+      var ao = timeToMinutes(row.afternoon_open);
+      var ac = timeToMinutes(row.afternoon_close);
+      if(row.continuato){
+        if(mo==null || ac==null) return undefinedAsOpen();
+        return nowMin >= mo && nowMin <= ac;
+      }
+      var haveAnyInterval = (mo!=null && mc!=null) || (ao!=null && ac!=null);
+      if(!haveAnyInterval) return undefinedAsOpen();
+      var open = false;
+      if(mo!=null && mc!=null){ open = open || (nowMin >= mo && nowMin <= mc); }
+      if(ao!=null && ac!=null){ open = open || (nowMin >= ao && nowMin <= ac); }
+      return open;
+    }catch(e){ return undefinedAsOpen(); }
+  }
   function initMap(ctx){
     function isMobile(){
       try{ return window.matchMedia && window.matchMedia('(max-width: 767px)').matches; }catch(_){ return (window.innerWidth || 1024) < 768; }
@@ -118,9 +167,8 @@
         root: modal,
         overlay: modal.querySelector('.am-mobile-modal__overlay'),
         content: modal.querySelector('.am-mobile-modal__content'),
-        headerLink: modal.querySelector('.am-mobile-modal__header-link'),
-        headerImg: modal.querySelector('.am-mobile-modal__header-image'),
         body: modal.querySelector('.am-mobile-modal__body'),
+        dirLink: modal.querySelector('.am-mobile-modal__directions'),
         closeBtns: modal.querySelectorAll('[data-am-modal-close]')
       };
     }
@@ -128,84 +176,46 @@
       var els = getModalEls();
       if(!els) return false;
       try {
-        // Header image and link from settings (always use the chosen image here)
-        var modalCfg = (AM_MAP_DATA && AM_MAP_DATA.config && AM_MAP_DATA.config.modal) || {};
-        if(els.headerImg){ els.headerImg.src = (modalCfg.header_image_url || ''); }
         // Apply header height in px (50–100)
         try {
           var root = els.root;
           if(root){
+            var modalCfg = (AM_MAP_DATA && AM_MAP_DATA.config && AM_MAP_DATA.config.modal) || {};
             var px = parseInt(modalCfg.header_height, 10);
             if(isNaN(px) || px < 50) px = 50; if(px > 100) px = 100;
             root.style.setProperty('--am-modal-header-h', (px + 'px'));
           }
         } catch(e){}
-        if(els.headerLink){
-          var href = modalCfg.header_image_link || '#';
-          els.headerLink.href = href || '#';
-          if(!href){ els.headerLink.removeAttribute('href'); }
-        }
-        // Build content: hero (30vh, featured image background + title), then buttons and description
+        // Build content: show the activity page inside an iframe (mobile small modal)
         if(els.body){
-          var html = buildPopup(item, AM_MAP_DATA && AM_MAP_DATA.i18n || {});
-          var wrap = document.createElement('div');
-          wrap.innerHTML = html;
-          // Remove small thumb and title from popup as we will use a hero
-          var thumb = wrap.querySelector('.am-popup-thumb');
-          if(thumb && thumb.parentNode){ thumb.parentNode.removeChild(thumb); }
-          var titleEl = wrap.querySelector('.am-popup-title');
-          if(titleEl && titleEl.parentNode){ titleEl.parentNode.removeChild(titleEl); }
-
-          var bodyEl = wrap.querySelector('.am-popup-body') || wrap;
-
-          // Extract sections we care about
-          var actionsEl = bodyEl.querySelector('.am-popup-actions');
-          var excerptEl = bodyEl.querySelector('.am-popup-excerpt');
-          var socialsEl = bodyEl.querySelector('.am-popup-socials');
-          var catsEl = bodyEl.querySelector('.am-popup-cats');
-          var galleryEl = bodyEl.querySelector('.am-popup-gallery');
-
-          // Optionally hide the "Scopri di più" button on mobile based on settings
-          try {
-            var showMoreMobile = true;
-            if (AM_MAP_DATA && AM_MAP_DATA.config && AM_MAP_DATA.config.modal && typeof AM_MAP_DATA.config.modal.show_more_mobile === 'boolean') {
-              showMoreMobile = AM_MAP_DATA.config.modal.show_more_mobile;
-            }
-            if (!showMoreMobile && isMobile() && actionsEl) {
-              var moreBtn = actionsEl.querySelector('.am-btn-more');
-              if (moreBtn && moreBtn.parentNode) { moreBtn.parentNode.removeChild(moreBtn); }
-            }
-          } catch(e) {}
-
-          // Build hero
-          var hero = document.createElement('div');
-          hero.className = 'am-mobile-modal__hero';
-          if(item && item.thumb){ hero.style.backgroundImage = 'url("' + item.thumb + '")'; }
-          var heroTitle = document.createElement('h2');
-          heroTitle.className = 'am-mobile-modal__hero-title';
-          heroTitle.textContent = item && item.title ? item.title : '';
-          hero.appendChild(heroTitle);
-
-          // Build content area: buttons first, then description, then rest
-          var contentWrap = document.createElement('div');
-          contentWrap.className = 'am-mobile-modal__inner';
-          if(actionsEl){ contentWrap.appendChild(actionsEl); }
-          if(excerptEl){ contentWrap.appendChild(excerptEl); }
-          // Full textual content of the activity (if available)
-          if(item && item.content){
-            var contentDiv = document.createElement('div');
-            contentDiv.className = 'am-popup-content';
-            contentDiv.innerHTML = item.content;
-            contentWrap.appendChild(contentDiv);
-          }
-          if(socialsEl){ contentWrap.appendChild(socialsEl); }
-          if(catsEl){ contentWrap.appendChild(catsEl); }
-          if(galleryEl){ contentWrap.appendChild(galleryEl); }
-
           els.body.innerHTML = '';
-          els.body.appendChild(hero);
-          els.body.appendChild(contentWrap);
+          var iframe = document.createElement('iframe');
+          iframe.className = 'am-mobile-modal__iframe';
+          iframe.setAttribute('title', (item && item.title) ? item.title : 'Dettaglio attività');
+          iframe.setAttribute('loading', 'lazy');
+          iframe.style.width = '100%';
+          iframe.style.height = '100%';
+          iframe.style.border = '0';
+          iframe.src = (item && item.permalink) ? item.permalink : 'about:blank';
+          els.body.appendChild(iframe);
         }
+        // Directions button/link
+        try {
+          var modalCfg = (AM_MAP_DATA && AM_MAP_DATA.config && AM_MAP_DATA.config.modal) || {};
+          if(els.dirLink){
+            if(modalCfg.show_directions && typeof item.lat === 'number' && typeof item.lng === 'number' && !isNaN(item.lat) && !isNaN(item.lng)){
+              var dest = item.lat + ',' + item.lng;
+              var gmapsUrl = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(dest);
+              els.dirLink.href = gmapsUrl;
+              els.dirLink.style.display = '';
+              // Update label/icon if necessary
+              var labelNode = els.dirLink.querySelector('.am-mobile-modal__directions-label');
+              if(labelNode && modalCfg.directions_label){ labelNode.textContent = modalCfg.directions_label; }
+            } else {
+              els.dirLink.style.display = 'none';
+            }
+          }
+        } catch(e){}
         // Show modal
         els.root.setAttribute('aria-hidden', 'false');
         document.body.classList.add('am-modal-open');
@@ -235,10 +245,36 @@
     // Ensure container is positioned to allow overlays
     if(!mapEl.style.position){ mapEl.style.position = 'relative'; }
 
-    var map = L.map(mapEl, { tap: false, closePopupOnClick: false }).setView(data.config.defaultCenter, data.config.zoom);
+    var map = L.map(mapEl, { tap: true, closePopupOnClick: false, minZoom: 13, worldCopyJump: false }).setView(data.config.defaultCenter, data.config.zoom);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
+
+    // Limit the map to the city of Turin (Torino)
+    try {
+      var torinoBounds = L.latLngBounds([44.95, 7.50], [45.20, 7.90]); // SW, NE roughly covering Torino
+      map.setMaxBounds(torinoBounds);
+      // Increase viscosity to prevent dragging out of bounds
+      map.options.maxBounds = torinoBounds;
+      map.options.maxBoundsViscosity = 1.0;
+      // If initial center is outside bounds (edge case), clamp it inside
+      var c = map.getCenter();
+      if (!torinoBounds.contains(c)) {
+        var clampedLat = Math.min(Math.max(c.lat, torinoBounds.getSouth()), torinoBounds.getNorth());
+        var clampedLng = Math.min(Math.max(c.lng, torinoBounds.getWest()), torinoBounds.getEast());
+        map.setView([clampedLat, clampedLng], map.getZoom());
+      }
+    } catch(e) { /* no-op */ }
+
+    // Desktop: clicking on the map should close any open marker popup
+    try {
+      map.on('click', function(ev){
+        // Only on non-mobile screens; mobile uses a modal instead
+        if(!isMobile()){
+          try { map.closePopup(); } catch(e) {}
+        }
+      });
+    } catch(e) {}
 
     // Default touch interactions enabled (one-finger pan allowed)
 
@@ -251,15 +287,25 @@
 
     // Debug panel and instrumentation (mobile tap issues)
     var DEBUG = (String(location.hash || '').indexOf('amdebug') !== -1) || (window.AM_DEBUG === true);
-    var __amDbgPanel = null;
+    var __amDbgPanel = null; // overlay inside map (non-interactive)
+    var __amDbgBelowPanel = null; // below the map (as requested)
     function __amDbg(){
       if(!DEBUG) return;
+      // Ensure overlay panel inside the map exists
       if(!__amDbgPanel){
         __amDbgPanel = document.createElement('div');
         __amDbgPanel.className = 'am-debug-panel';
         __amDbgPanel.setAttribute('aria-live','polite');
         __amDbgPanel.style.cssText = 'position:absolute;left:6px;bottom:6px;right:6px;max-height:40%;overflow:auto;background:rgba(0,0,0,0.7);color:#0f0;font:12px/1.35 monospace;z-index:99999;border-radius:6px;padding:6px;pointer-events:none;';
         mapEl.appendChild(__amDbgPanel);
+      }
+      // Ensure below-map panel exists (sibling right under the map)
+      if(!__amDbgBelowPanel){
+        __amDbgBelowPanel = document.createElement('div');
+        __amDbgBelowPanel.className = 'am-debug-below';
+        __amDbgBelowPanel.setAttribute('aria-live','polite');
+        // insert after mapEl
+        try{ mapEl.parentNode.insertBefore(__amDbgBelowPanel, mapEl.nextSibling); }catch(e){ mapEl.appendChild(__amDbgBelowPanel); }
       }
       var args = Array.prototype.slice.call(arguments).map(function(a){
         if(a && a.target){
@@ -268,12 +314,20 @@
         if(typeof a === 'object'){ try { return JSON.stringify(a); } catch(e){ return String(a); } }
         return String(a);
       });
-      var line = document.createElement('div');
-      line.textContent = '['+new Date().toISOString().substr(11,8)+'] ' + args.join(' ');
-      __amDbgPanel.appendChild(line);
-      // Trim lines
-      var max = 200; if(__amDbgPanel.childNodes.length > max){ __amDbgPanel.removeChild(__amDbgPanel.firstChild); }
+      var text = '['+new Date().toISOString().substr(11,8)+'] ' + args.join(' ');
+      // Write to overlay panel
+      var line1 = document.createElement('div');
+      line1.textContent = text;
+      __amDbgPanel.appendChild(line1);
+      var max1 = 200; if(__amDbgPanel.childNodes.length > max1){ __amDbgPanel.removeChild(__amDbgPanel.firstChild); }
       __amDbgPanel.scrollTop = __amDbgPanel.scrollHeight;
+      // Write to below-map panel
+      var line2 = document.createElement('div');
+      line2.textContent = text;
+      __amDbgBelowPanel.appendChild(line2);
+      var max2 = 500; if(__amDbgBelowPanel.childNodes.length > max2){ __amDbgBelowPanel.removeChild(__amDbgBelowPanel.firstChild); }
+      __amDbgBelowPanel.scrollTop = __amDbgBelowPanel.scrollHeight;
+      // Console
       try { console.log('[AMDBG]', args.join(' ')); } catch(_){ }
     }
     function __amLogStyles(el, label){
@@ -365,21 +419,82 @@
         } catch(e) { icon = null; }
       }
       var markerOpts = icon ? { icon: icon } : {};
+      // Ensure marker remains interactive under all themes/devices
+      markerOpts.interactive = true;
+      // Avoid event bubbling issues that may prevent direct marker interaction
       markerOpts.bubblingMouseEvents = false;
       var m = L.marker([item.lat, item.lng], markerOpts);
-      m.bindPopup(buildPopup(item, data.i18n), { minWidth: 600, maxWidth: 700, autoPan: true, className: 'am-leaflet-popup' });
+      // Responsive popup options: use smaller widths on mobile to avoid rendering issues on Android
+      var vw = 0; try { vw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0); } catch(_) {}
+      var mobile = isMobile();
+      var popupOpts = { autoPan: true, className: 'am-leaflet-popup' };
+      if (mobile) {
+        var maxW = vw ? Math.max(280, Math.min(Math.floor(vw - 24), 480)) : 320;
+        popupOpts.maxWidth = maxW;
+        popupOpts.minWidth = Math.min(maxW, 320);
+      } else {
+        popupOpts.minWidth = 600;
+        popupOpts.maxWidth = 700;
+      }
+      // Desktop: if a template is configured, start with a loading shell and replace on popupopen
+      var tplCfg = (AM_MAP_DATA && AM_MAP_DATA.config && AM_MAP_DATA.config.desktop_popup_template) || {};
+      var initialHtml = (mobile || !tplCfg || !tplCfg.id) ? buildPopup(item, data.i18n) : '<div class="am-popup am-popup--loading"><div class="am-popup-body"><p>...</p></div></div>';
+      m.bindPopup(initialHtml, popupOpts);
+      if(!mobile && tplCfg && tplCfg.id && tplCfg.endpoint){
+        m.on('popupopen', function(ev){
+          try{
+            var url = tplCfg.endpoint + '?post_id=' + encodeURIComponent(String(item.id));
+            fetch(url, { credentials: 'same-origin' })
+              .then(function(res){
+                try {
+                  var ct = res.headers && res.headers.get ? (res.headers.get('content-type') || '') : '';
+                  if (ct.indexOf('application/json') !== -1) { return res.json(); }
+                } catch(_) {}
+                return res.text();
+              })
+              .then(function(payload){
+                var html = '';
+                if (typeof payload === 'string') { html = payload; }
+                else if (payload && typeof payload.html === 'string') { html = payload.html; }
+                if(!html){ html = buildPopup(item, data.i18n); }
+                if(ev && ev.popup && typeof ev.popup.setContent === 'function'){ ev.popup.setContent(html); }
+              })
+              .catch(function(){ if(ev && ev.popup && typeof ev.popup.setContent === 'function'){ ev.popup.setContent(buildPopup(item, data.i18n)); } });
+          }catch(_){ if(ev && ev.popup && typeof ev.popup.setContent === 'function'){ ev.popup.setContent(buildPopup(item, data.i18n)); } }
+        });
+      }
       // Improve mobile responsiveness: ensure touch/click opens popup reliably
       try {
-        var __amOpenPopup = function(){ try{ if(DEBUG){ __amDbg('open for marker', String(item.id)); } if(isMobile()){ openMobileModalForItem(item); } else { this.openPopup(); } }catch(err){ if(DEBUG){ __amDbg('open error', err && err.message); } } };
-        // Mouse/click fallback (desktop)
+        var __amOpenForMarker = function(){
+          try {
+            if(DEBUG){ __amDbg('open for marker', String(item.id)); }
+            if(isMobile()){
+              openMobileModalForItem(item);
+            } else {
+              this.openPopup();
+            }
+          } catch(err){ if(DEBUG){ __amDbg('open error', err && err.message); } }
+        };
+        // Mouse/click fallback (desktop/mobile)
         m.on('click', function(e){
           if(DEBUG){ __amDbg('marker', String(item.id), 'click'); }
           try{
             if(window.L && L.DomEvent && typeof L.DomEvent.stop === 'function'){ L.DomEvent.stop(e); }
             if(e && e.originalEvent){ e.originalEvent.preventDefault && e.originalEvent.preventDefault(); e.originalEvent.stopPropagation && e.originalEvent.stopPropagation(); }
-          }catch(_){}
-          __amOpenPopup.call(this);
+          }catch(_){ }
+          __amOpenForMarker.call(this);
         });
+        // Leaflet synthetic tap (mobile)
+        if (m.on && typeof m.on === 'function'){
+          m.on('tap', function(e){
+            if(DEBUG){ __amDbg('marker', String(item.id), 'tap'); }
+            try{
+              if(window.L && L.DomEvent && typeof L.DomEvent.stop === 'function'){ L.DomEvent.stop(e); }
+              if(e && e.originalEvent){ e.originalEvent.preventDefault && e.originalEvent.preventDefault(); e.originalEvent.stopPropagation && e.originalEvent.stopPropagation(); }
+            }catch(_){ }
+            __amOpenForMarker.call(this);
+          });
+        }
         // Touch devices (older browsers)
         m.on('touchstart', function(e){ if(DEBUG){ __amDbg('marker', String(item.id), 'touchstart'); } });
         m.on('touchend', function(e){
@@ -388,7 +503,7 @@
             if(window.L && L.DomEvent && typeof L.DomEvent.stop === 'function'){ L.DomEvent.stop(e); }
             if(e && e.originalEvent){ e.originalEvent.preventDefault && e.originalEvent.preventDefault(); e.originalEvent.stopPropagation && e.originalEvent.stopPropagation(); }
           }catch(_){ }
-          __amOpenPopup.call(this);
+          __amOpenForMarker.call(this);
         });
         // Pointer Events (modern mobile browsers)
         m.on('pointerdown', function(e){ if(DEBUG){ __amDbg('marker', String(item.id), 'pointerdown pointerType='+(e && e.pointerType)); } });
@@ -398,7 +513,7 @@
             if(window.L && L.DomEvent && typeof L.DomEvent.stop === 'function'){ L.DomEvent.stop(e); }
             if(e && e.originalEvent){ e.originalEvent.preventDefault && e.originalEvent.preventDefault(); e.originalEvent.stopPropagation && e.originalEvent.stopPropagation(); }
           }catch(_){ }
-          __amOpenPopup.call(this);
+          __amOpenForMarker.call(this);
         });
       } catch(_){}
       var entry = { marker: m, item: item };
@@ -408,6 +523,26 @@
     });
 
     map.addLayer(cluster);
+
+    // Debug: log stacking context and styles when a popup opens/closes
+    if (DEBUG && map && typeof map.on === 'function'){
+      map.on('popupopen', function(ev){
+        try {
+          __amDbg('popupopen');
+          var panes = map.getPanes && map.getPanes();
+          if(panes && panes.popupPane){ __amLogStyles(panes.popupPane, 'pane:popup'); }
+          if(panes && panes.markerPane){ __amLogStyles(panes.markerPane, 'pane:marker'); }
+          if(panes && panes.overlayPane){ __amLogStyles(panes.overlayPane, 'pane:overlay'); }
+          if(panes && panes.mapPane){ __amLogStyles(panes.mapPane, 'pane:map'); }
+          var popupEl = ev && ev.popup && ev.popup._container ? ev.popup._container : null;
+          if(popupEl){ __amLogStyles(popupEl, 'popup:container'); }
+          var body = document.body; if(body){ __amLogStyles(body, 'body'); }
+          var parent = mapEl.parentElement; if(parent){ __amLogStyles(parent, 'mapParent'); }
+        } catch(err){ __amDbg('popupopen dbg err', err && err.message); }
+      });
+      map.on('popupclose', function(){ __amDbg('popupclose'); });
+    }
+
     if(data.markers && data.markers.length){
       try { map.fitBounds(cluster.getBounds(), { padding:[30,30] }); } catch(e) {}
     }
@@ -424,6 +559,10 @@
     // Build category dropdown (under the map)
     var select = document.getElementById('am-cat-' + ctx.id);
     var activeCatFilter = '';
+    var openNowCheckbox = document.querySelector('.am-open-now-checkbox[data-map-id="'+ctx.id+'"]');
+    var openNowOnly = !!(openNowCheckbox && openNowCheckbox.checked);
+    var lastIdFilter = null; // when not null, filter by IDs has precedence
+    function itemPassesOpenNow(item){ if(!openNowOnly) return true; return isOpenNow(item, getRomeNowMinutes()); }
     if(select){
       // Collect unique categories from items
       var catMap = {};
@@ -454,18 +593,19 @@
         hideOverlay();
         var selected = select.value;
         activeCatFilter = selected;
+        lastIdFilter = null; // category filter in use
         cluster.clearLayers();
         var filtered = [];
         store.forEach(function(entry){
-          if(!selected){
-            filtered.push(entry.marker);
-            return;
+          if(selected){
+            var hasCat = (entry.item.categories || []).some(function(c){
+              var cid = (typeof c.term_id !== 'undefined') ? String(c.term_id) : (c.id ? String(c.id) : '');
+              return cid === selected;
+            });
+            if(hasCat && itemPassesOpenNow(entry.item)) { filtered.push(entry.marker); }
+          } else {
+            if(itemPassesOpenNow(entry.item)) { filtered.push(entry.marker); }
           }
-          var hasCat = (entry.item.categories || []).some(function(c){
-            var cid = (typeof c.term_id !== 'undefined') ? String(c.term_id) : (c.id ? String(c.id) : '');
-            return cid === selected;
-          });
-          if(hasCat){ filtered.push(entry.marker); }
         });
         filtered.forEach(function(m){ cluster.addLayer(m); });
         if(filtered.length){
@@ -475,6 +615,7 @@
           showOverlay();
           // Keep view as-is to avoid jarring jumps
         }
+        if(typeof renderVisibleList === 'function'){ renderVisibleList(); }
       }
 
       select.addEventListener('change', applyFilter);
@@ -534,26 +675,30 @@
       cluster.clearLayers();
       var added = [];
       if(Array.isArray(ids)){
+        lastIdFilter = ids.slice();
         if(ids.length === 0){
           if(options.noResults){
             // No results for a non-empty query: show overlay and keep empty
             showOverlay();
           } else {
-            // Clear filter: show all markers
-            store.forEach(function(entry){ added.push(entry.marker); });
+            // Clear filter: show all markers (respect open now)
+            store.forEach(function(entry){ if(itemPassesOpenNow(entry.item)) added.push(entry.marker); });
           }
         } else {
           var idset = {};
           ids.forEach(function(id){ idset[String(id)] = true; });
-          store.forEach(function(entry){ if(idset[String(entry.item.id)]){ added.push(entry.marker); } });
+          store.forEach(function(entry){ if(idset[String(entry.item.id)] && itemPassesOpenNow(entry.item)){ added.push(entry.marker); } });
         }
       } else {
-        // ids not provided: show all
-        store.forEach(function(entry){ added.push(entry.marker); });
+        lastIdFilter = null;
+        // ids not provided: show all (respect open now)
+        store.forEach(function(entry){ if(itemPassesOpenNow(entry.item)) added.push(entry.marker); });
       }
       added.forEach(function(m){ cluster.addLayer(m); });
       if(added.length){
         try { map.fitBounds(cluster.getBounds(), { padding:[30,30] }); } catch(e) {}
+      } else {
+        showOverlay();
       }
       if(typeof renderVisibleList === 'function'){ renderVisibleList(); }
     }
@@ -567,17 +712,33 @@
       if(typeof renderVisibleList === 'function'){ renderVisibleList(); }
     });
 
+    // Open now checkbox toggling
+    if(openNowCheckbox){
+      openNowCheckbox.addEventListener('change', function(){
+        openNowOnly = !!this.checked;
+        if(lastIdFilter !== null){ filterByIds(lastIdFilter); }
+        else if(select){
+          // re-apply category filter (or show all)
+          if(typeof applyFilter === 'function'){ applyFilter(); }
+          else { filterByIds(null); }
+        } else {
+          filterByIds(null);
+        }
+      });
+    }
+
     // External filter by category slug (from [attivita_categorie] shortcode)
     window.addEventListener('AM_FILTER_CATEGORY', function(e){
       var d = e.detail || {};
       var slug = (d && d.slug != null) ? String(d.slug) : '';
       hideOverlay();
       cluster.clearLayers();
+      lastIdFilter = null; // category-slug filter in use
       var added = [];
       store.forEach(function(entry){
-        if(!slug){ added.push(entry.marker); return; }
+        if(!slug){ if(itemPassesOpenNow(entry.item)) added.push(entry.marker); return; }
         var has = (entry.item.categories || []).some(function(c){ return c && String(c.slug || '') === slug; });
-        if(has){ added.push(entry.marker); }
+        if(has && itemPassesOpenNow(entry.item)){ added.push(entry.marker); }
       });
       added.forEach(function(m){ cluster.addLayer(m); });
       if(added.length){
@@ -607,14 +768,14 @@
         zoomToShowLayerCompat(entry.marker, function(){
           var ll = entry.marker.getLatLng();
           map.setView(ll, Math.max(map.getZoom(), 17), { animate: true });
-          entry.marker.openPopup();
+          if(isMobile()) { openMobileModalForItem(entry.item); } else { entry.marker.openPopup(); }
         });
       } catch(err){
         // Fallback: just set view and open popup
         try {
           var ll2 = entry.marker.getLatLng();
           map.setView(ll2, Math.max(map.getZoom(), 17), { animate: true });
-          entry.marker.openPopup();
+          if(isMobile()) { openMobileModalForItem(entry.item); } else { entry.marker.openPopup(); }
         } catch(_){}
       }
       // Reset category select to all when focusing a specific marker
